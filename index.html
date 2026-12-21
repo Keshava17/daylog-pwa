@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Daylog — Daily Activity Studio</title>
+  <meta name="description" content="Offline-ready mobile daily activity tracker with multi-segment progress ring, live focus timer, streaks, and weekly insights." />
+  <meta name="theme-color" content="#4f46e5" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Daylog" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icons/icon.svg" type="image/svg+xml" />
+  <link rel="icon" href="./icons/icon-192.png" sizes="192x192" type="image/png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- Top Brand Bar -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a9 9 0 1 0 9 9"></path>
+            <path d="M12 7v5l3 2"></path>
+            <circle cx="19" cy="5" r="2" fill="currentColor" stroke="none"></circle>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Daylog</h1>
+          <p class="brand-sub">Personal activity studio</p>
+        </div>
+      </div>
+
+      <!-- Desktop Segmented Navigation -->
+      <nav role="tablist" aria-label="Views" class="desktop-nav">
+        <button id="tab-timeline" role="tab" type="button" aria-selected="true" aria-controls="view-timeline" class="seg-btn">Today</button>
+        <button id="tab-insights" role="tab" type="button" aria-selected="false" aria-controls="view-insights" class="seg-btn">Insights</button>
+        <button id="tab-settings" role="tab" type="button" aria-selected="false" aria-controls="view-settings" class="seg-btn">Goals & Data</button>
+      </nav>
+
+      <div class="top-actions">
+        <button id="btn-jump-today" type="button" class="btn btn-outline btn-sm hidden">Today</button>
+        <button id="btn-theme" type="button" class="icon-btn" aria-label="Toggle light or dark theme" title="Switch theme">
+          <svg id="theme-icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg id="theme-icon-sun" class="hidden" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <button id="btn-open-modal" type="button" class="btn btn-primary desktop-only">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>Log activity</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- PWA Install Banner (shown when installable or on iOS browser) -->
+    <div id="install-banner" class="install-card hidden" role="region" aria-label="Install app">
+      <div style="display:flex;align-items:center;gap:12px;min-width:0;flex:1;">
+        <img src="./icons/icon-192.png" alt="Daylog app icon" width="40" height="40" style="border-radius:10px;flex-shrink:0;" />
+        <div style="min-width:0;">
+          <div style="font-size:13px;font-weight:700;">Install Daylog on your device</div>
+          <div id="install-hint" style="font-size:12px;color:var(--muted);">Full-screen home screen access and offline support.</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button id="btn-install-pwa" type="button" class="btn btn-primary btn-sm hidden">Install app</button>
+        <button id="btn-install-dismiss" type="button" class="btn btn-ghost btn-sm" aria-label="Dismiss install banner">Dismiss</button>
+      </div>
+    </div>
+
+    <!-- Hero Overview Card -->
+    <section aria-label="Daily overview" class="hero-card">
+      <div class="hero-main">
+        <div class="hero-left">
+          <div class="ring-wrap">
+            <svg id="hero-ring" viewBox="0 0 120 120" class="ring-svg" role="img" aria-label="Daily progress ring"></svg>
+            <div class="ring-center">
+              <span id="ring-value" class="ring-value tabular">0m</span>
+              <span id="ring-label" class="ring-label tabular">of 6h</span>
+            </div>
+          </div>
+
+          <div class="hero-info">
+            <div>
+              <div class="hero-meta-row">
+                <span id="hero-weekday" class="eyebrow">Today</span>
+                <span id="hero-goal-badge" class="badge-success hidden">Goal reached</span>
+              </div>
+              <h2 id="hero-date" class="hero-date">December 21</h2>
+            </div>
+            <p id="hero-summary-line" class="hero-sub">Ready to build momentum.</p>
+
+            <div class="pill-row">
+              <span class="stat-pill stat-pill--warn tabular">
+                <svg width="13" height="13" style="color:var(--warning);flex-shrink:0;" viewBox="0 0 24 24" fill="currentColor"><path d="M12.5 2.2c.4 3.2-1.2 5.4-2.8 7-1 1-1.9 2.2-1.9 3.8 0 2.1 1.6 3.8 3.7 4-1.2-1-1.6-2.5-.8-4.1.6 1.3 1.8 2 2.9 2.2 1.2-1 1.9-2.5 1.9-4.1 0-3.3-1.4-6.3-3-8.8Z"/></svg>
+                <span id="pill-streak">0d streak</span>
+              </span>
+              <span class="stat-pill stat-pill--ok tabular">
+                <svg width="13" height="13" style="color:var(--success);flex-shrink:0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>
+                <span id="pill-done">0/0 done</span>
+              </span>
+              <span class="stat-pill">
+                <span id="pill-top-dot" class="dot" style="background-color:var(--border);"></span>
+                <span id="pill-top-text">—</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Focus Timer Card -->
+        <div class="timer-card">
+          <div class="timer-head">
+            <span class="timer-title">
+              <span id="timer-indicator" class="timer-dot"></span>
+              Focus timer
+            </span>
+            <select id="timer-category" aria-label="Timer category" class="timer-select"></select>
+          </div>
+          <div id="timer-display" class="timer-display tabular">00:00</div>
+          <div id="timer-controls-idle">
+            <button id="btn-timer-start" type="button" class="btn btn-soft btn-full btn-sm">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              Start live session
+            </button>
+          </div>
+          <div id="timer-controls-active" class="timer-actions hidden">
+            <button id="btn-timer-pause" type="button" class="btn btn-soft btn-sm" style="flex:1;">Pause</button>
+            <button id="btn-timer-save" type="button" class="btn btn-primary btn-sm" style="flex:1;">Stop & log</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive 7-Day Week Ribbon -->
+      <div class="ribbon-wrap">
+        <button id="btn-prev-week" type="button" class="btn btn-ghost" aria-label="Previous day">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <div id="week-ribbon" class="ribbon-grid"></div>
+        <button id="btn-next-week" type="button" class="btn btn-ghost" aria-label="Next day">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+        <label class="btn btn-ghost" style="position:relative;cursor:pointer;" title="Pick any date">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          <input id="date-picker" type="date" aria-label="Select date" style="position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;" />
+        </label>
+      </div>
+    </section>
+
+    <!-- VIEW 1: TODAY STUDIO -->
+    <main id="view-timeline" role="tabpanel" aria-labelledby="tab-timeline" class="studio-grid">
+      <div class="col-stack">
+        <!-- Quick Add Composer -->
+        <form id="quick-add-form" class="card composer" novalidate>
+          <div class="composer-top">
+            <input id="quick-title" type="text" class="input" placeholder="Log an activity… (e.g. Afternoon run, finish draft)" autocomplete="off" required />
+            <button type="submit" class="btn btn-primary" style="flex-shrink:0;">Add entry</button>
+          </div>
+          <div id="quick-cat-pills" class="scroll-strip"></div>
+          <div class="composer-meta">
+            <div class="inline-group">
+              <span class="muted" style="font-weight:600;">Duration</span>
+              <button type="button" data-quick-dur="15" class="chip chip-sq tabular">15m</button>
+              <button type="button" data-quick-dur="30" class="chip chip-sq chip--active tabular">30m</button>
+              <button type="button" data-quick-dur="45" class="chip chip-sq tabular">45m</button>
+              <button type="button" data-quick-dur="60" class="chip chip-sq tabular">1h</button>
+              <button type="button" data-quick-dur="90" class="chip chip-sq tabular">1.5h</button>
+              <input id="quick-duration" type="number" min="1" max="1440" value="30" aria-label="Custom duration in minutes" class="input input-sm tabular" style="width:58px;text-align:center;" />
+            </div>
+            <div class="inline-group">
+              <label class="inline-group muted" style="gap:5px;">
+                Start
+                <input id="quick-start" type="time" class="input input-sm tabular" style="width:auto;" />
+              </label>
+              <button id="btn-more-fields" type="button" class="link-btn">Details</button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Filter & Search -->
+        <div class="toolbar">
+          <div id="category-filters" class="scroll-strip"></div>
+          <div class="toolbar-controls">
+            <div class="search-wrap">
+              <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="search-input" type="search" placeholder="Search…" aria-label="Search activities" class="input input-sm search-input" />
+            </div>
+            <select id="sort-select" aria-label="Sort activities" class="input input-sm" style="width:auto;">
+              <option value="time">By time</option>
+              <option value="duration">Longest</option>
+              <option value="recent">Newest</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Visual Vertical Timeline -->
+        <section aria-label="Daily timeline" style="display:flex;flex-direction:column;gap:8px;">
+          <div id="activity-list" class="timeline"></div>
+          <div id="empty-state" class="card empty-state hidden">
+            <div class="empty-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2.5"/></svg>
+            </div>
+            <div style="font-size:14px;font-weight:700;" id="empty-title">Your timeline is wide open</div>
+            <p class="muted" id="empty-subtitle" style="margin:0;font-size:12px;max-width:300px;">Add something above, tap a quick template, or press the + button to log an activity.</p>
+          </div>
+          <div class="list-footer tabular">
+            <span id="footer-summary">0 entries</span>
+            <span id="footer-remaining"></span>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Studio Rail -->
+      <aside class="col-stack">
+        <div class="card panel">
+          <div class="panel-head">
+            <h3 class="eyebrow">Today's balance</h3>
+            <span id="balance-total" style="font-size:12px;font-weight:700;" class="tabular">0m</span>
+          </div>
+          <div id="balance-bars" class="bar-list"></div>
+        </div>
+
+        <div class="card panel">
+          <div class="panel-head">
+            <h3 class="eyebrow">Tap to log</h3>
+            <span class="muted" style="font-size:12px;">Instant</span>
+          </div>
+          <div id="template-grid" class="tpl-grid"></div>
+        </div>
+
+        <div class="card panel">
+          <div class="panel-head">
+            <h3 class="eyebrow">7-day rhythm</h3>
+            <button id="btn-see-insights" type="button" class="link-btn" style="color:var(--primary);text-decoration:none;">Full insights →</button>
+          </div>
+          <div id="mini-rhythm" class="mini-rhythm"></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- VIEW 2: INSIGHTS -->
+    <section id="view-insights" role="tabpanel" aria-labelledby="tab-insights" class="col-stack hidden">
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <span class="eyebrow">7-day total</span>
+          <p id="ins-week-total" class="kpi-val tabular">0m</p>
+          <p id="ins-week-avg" class="kpi-sub tabular">Avg 0m / day</p>
+        </div>
+        <div class="card kpi-card">
+          <span class="eyebrow">Completion</span>
+          <p id="ins-completion" class="kpi-val tabular">0%</p>
+          <p id="ins-completion-sub" class="kpi-sub tabular">0 of 0 entries</p>
+        </div>
+        <div class="card kpi-card">
+          <span class="eyebrow">Best day (28d)</span>
+          <p id="ins-best-val" class="kpi-val tabular">0m</p>
+          <p id="ins-best-date" class="kpi-sub">—</p>
+        </div>
+        <div class="card kpi-card">
+          <span class="eyebrow">Active streak</span>
+          <p id="ins-streak" class="kpi-val tabular">0d</p>
+          <p id="ins-goal-hits" class="kpi-sub tabular">0 goal days (28d)</p>
+        </div>
+      </div>
+
+      <div class="ins-row-top">
+        <div class="card panel">
+          <div class="panel-head">
+            <div>
+              <h2 style="font-size:15px;font-weight:700;">7-Day Activity Trend</h2>
+              <p class="kpi-sub">Tap any bar to jump to that day</p>
+            </div>
+            <span id="trend-hover-readout" class="stat-pill tabular" style="background-color:color-mix(in srgb,var(--primary) 13%,transparent);">Goal</span>
+          </div>
+          <div class="chart-scroll">
+            <svg id="trend-chart" viewBox="0 0 440 210" class="trend-svg" role="img" aria-label="7-day activity trend chart"></svg>
+          </div>
+        </div>
+
+        <div class="card panel">
+          <div class="panel-head">
+            <h2 style="font-size:15px;font-weight:700;">Category Mix</h2>
+            <div class="scope-toggle">
+              <button id="breakdown-day" type="button" class="scope-btn">Day</button>
+              <button id="breakdown-week" type="button" class="scope-btn scope-btn--active">7d</button>
+            </div>
+          </div>
+          <div class="donut-row">
+            <svg id="mix-donut" viewBox="0 0 100 100" class="donut-svg" role="img" aria-label="Category mix donut chart"></svg>
+            <div id="category-breakdown" class="bar-list" style="flex:1;min-width:0;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ins-row-bot">
+        <div class="card panel">
+          <div class="panel-head" style="flex-wrap:wrap;">
+            <div>
+              <h2 style="font-size:15px;font-weight:700;">28-Day Consistency</h2>
+              <p class="kpi-sub">Color intensity scales with your daily goal</p>
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);">
+              <span>Less</span>
+              <span style="width:12px;height:12px;border-radius:4px;background:color-mix(in srgb,var(--fg) 8%,transparent);"></span>
+              <span style="width:12px;height:12px;border-radius:4px;background:color-mix(in srgb,var(--primary) 30%,transparent);"></span>
+              <span style="width:12px;height:12px;border-radius:4px;background:color-mix(in srgb,var(--primary) 62%,transparent);"></span>
+              <span style="width:12px;height:12px;border-radius:4px;background:var(--primary);"></span>
+              <span>More</span>
+            </div>
+          </div>
+          <div id="heatmap-weekdays" class="heatmap-wd"></div>
+          <div id="heatmap-grid" class="heatmap-grid"></div>
+        </div>
+
+        <div class="card panel" style="justify-content:space-between;">
+          <div>
+            <h2 style="margin:0;font-size:15px;font-weight:700;">Energy Profile (7d)</h2>
+            <p class="kpi-sub" style="margin-top:2px;">Logged time by reported energy</p>
+          </div>
+          <div id="energy-bars" class="bar-list" style="padding:8px 0;"></div>
+          <p id="energy-insight" class="kpi-sub" style="padding-top:10px;border-top:1px solid var(--card-border);"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: GOALS & DATA -->
+    <section id="view-settings" role="tabpanel" aria-labelledby="tab-settings" class="settings-stack hidden">
+      <div class="card panel" style="padding:20px;gap:16px;">
+        <div>
+          <h2 style="margin:0;font-size:16px;font-weight:700;">Daily Targets</h2>
+          <p class="kpi-sub" style="margin-top:2px;">Customize your progress ring and category balance bars.</p>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;">
+            <label for="goal-slider" style="font-weight:600;">Overall daily goal</label>
+            <span id="goal-readout" class="stat-pill tabular" style="background-color:color-mix(in srgb,var(--primary) 14%,transparent);font-weight:700;">6h (360 min)</span>
+          </div>
+          <input id="goal-slider" type="range" min="30" max="720" step="15" value="360" class="range-input" />
+        </div>
+        <div style="border-top:1px solid var(--card-border);padding-top:14px;display:flex;flex-direction:column;gap:10px;">
+          <h3 class="eyebrow">Per-category daily goals (minutes, 0 = flexible)</h3>
+          <div id="category-goals-grid" class="goals-grid"></div>
+        </div>
+      </div>
+
+      <div class="card panel" style="padding:20px;gap:14px;">
+        <div>
+          <h2 style="margin:0;font-size:16px;font-weight:700;">App & Offline Status</h2>
+          <p class="kpi-sub" style="margin-top:2px;">Install Daylog to your home screen for full-screen mobile use.</p>
+        </div>
+        <div id="pwa-status" class="stat-banner">Checking offline cache status…</div>
+        <div class="btn-wrap">
+          <button id="btn-install-settings" type="button" class="btn btn-primary btn-sm hidden">Install Daylog</button>
+        </div>
+      </div>
+
+      <div class="card panel" style="padding:20px;gap:14px;">
+        <div>
+          <h2 style="margin:0;font-size:16px;font-weight:700;">Local Storage & Backups</h2>
+          <p class="kpi-sub" style="margin-top:2px;">All entries stay on your device unless you export a backup.</p>
+        </div>
+        <div id="storage-stats" class="stat-banner tabular"></div>
+        <div class="btn-wrap">
+          <button id="btn-export-csv" type="button" class="btn btn-outline btn-sm">Export CSV</button>
+          <button id="btn-export-json" type="button" class="btn btn-outline btn-sm">Export JSON</button>
+          <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+            Import JSON
+            <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+          <button id="btn-load-sample" type="button" class="btn btn-soft btn-sm">Restore sample week</button>
+          <button id="btn-clear-ask" type="button" class="btn btn-danger btn-sm">Clear all data</button>
+        </div>
+        <div id="clear-confirm-box" class="confirm-box hidden">
+          <span>Delete all saved activities? Export a JSON backup first if needed.</span>
+          <div style="display:flex;gap:8px;">
+            <button id="btn-clear-cancel" type="button" class="btn btn-outline btn-sm">Cancel</button>
+            <button id="btn-clear-confirm" type="button" class="btn btn-danger-solid btn-sm">Yes, clear all</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- Mobile Bottom Tab Bar -->
+  <nav class="bottom-nav" role="tablist" aria-label="Mobile navigation">
+    <button id="bnav-timeline" role="tab" type="button" aria-selected="true" class="bnav-btn">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      <span>Today</span>
+    </button>
+    <button id="bnav-insights" role="tab" type="button" aria-selected="false" class="bnav-btn">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-6"/></svg>
+      <span>Insights</span>
+    </button>
+    <button id="bnav-settings" role="tab" type="button" aria-selected="false" class="bnav-btn">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Goals</span>
+    </button>
+    <button id="bnav-add" type="button" class="fab-btn" aria-label="Log new activity">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </nav>
+
+  <!-- Add / Edit Bottom-Sheet Modal -->
+  <div id="activity-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-sheet">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-head">
+        <h2 id="modal-title">Log activity</h2>
+        <button id="btn-modal-close" type="button" class="btn btn-ghost" aria-label="Close modal">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <form id="modal-form" class="form-stack">
+        <input id="modal-id" type="hidden" />
+        <div class="form-field">
+          <label for="modal-input-title">Activity name</label>
+          <input id="modal-input-title" type="text" required placeholder="e.g. Design review, evening jog" class="input" />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="modal-input-category">Category</label>
+            <select id="modal-input-category" class="input"></select>
+          </div>
+          <div class="form-field">
+            <label for="modal-input-date">Date</label>
+            <input id="modal-input-date" type="date" required class="input tabular" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-field">
+            <label for="modal-input-start">Start time</label>
+            <input id="modal-input-start" type="time" class="input tabular" />
+          </div>
+          <div class="form-field">
+            <label for="modal-input-duration">Duration (min)</label>
+            <input id="modal-input-duration" type="number" min="1" max="1440" required class="input tabular" />
+          </div>
+        </div>
+        <div class="form-field">
+          <span class="form-label">Energy level</span>
+          <div class="energy-grid" id="modal-energy-group">
+            <button type="button" data-energy="low" class="chip">Low</button>
+            <button type="button" data-energy="steady" class="chip chip--active">Steady</button>
+            <button type="button" data-energy="high" class="chip">High</button>
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="modal-input-note">Notes (optional)</label>
+          <textarea id="modal-input-note" rows="2" placeholder="Takeaway or how it felt…" class="input"></textarea>
+        </div>
+        <label class="checkbox-row">
+          <input id="modal-input-done" type="checkbox" checked />
+          Mark as completed
+        </label>
+        <div class="modal-foot">
+          <button id="btn-modal-cancel" type="button" class="btn btn-outline">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save activity</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast / Undo Bar -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span class="dot" style="background-color:var(--success);"></span>
+    <span id="toast-msg" class="toast-msg"></span>
+    <button id="toast-action" type="button" class="toast-action hidden">Undo</button>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
