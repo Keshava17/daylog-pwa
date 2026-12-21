@@ -1,4 +1,4 @@
-const CACHE_NAME = "daylog-pwa-v2";
+const CACHE_NAME = "daylog-pwa-v3";
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
@@ -39,21 +39,25 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: serve cached shell with network update fallback
-  if (req.mode === "navigate") {
+  // Network-first for HTML, CSS, and JS so updates never mix old & new assets
+  const isCode = req.mode === "navigate" || /\.(?:html|css|js|webmanifest)$/i.test(url.pathname);
+  if (isCode) {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put("./index.html", copy));
+          if (res && res.status === 200 && res.type === "basic") {
+            const copy = res.clone();
+            const key = req.mode === "navigate" ? "./index.html" : req;
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy));
+          }
           return res;
         })
-        .catch(() => caches.match("./index.html"))
+        .catch(() => caches.match(req.mode === "navigate" ? "./index.html" : req))
     );
     return;
   }
 
-  // Static assets: cache-first, background populate
+  // Icons & static binaries: cache-first
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;

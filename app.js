@@ -1,1042 +1,774 @@
 (function () {
-  "use strict";
+"use strict";
+const KEY = "daylog_state_v2", OLDKEYS = ["daylog_pwa_state_v1", "daylog_state_v1"];
+const S = 'width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"';
+const CATS = [
+  { id: "Focus", cv: "--c-focus", icon: `<svg ${S}><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>` },
+  { id: "Fitness", cv: "--c-fitness", icon: `<svg ${S}><path d="M22 12h-4l-3 7-6-14-3 7H2"/></svg>` },
+  { id: "Learning", cv: "--c-learning", icon: `<svg ${S}><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>` },
+  { id: "Errands", cv: "--c-errands", icon: `<svg ${S}><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>` },
+  { id: "Social", cv: "--c-social", icon: `<svg ${S}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>` },
+  { id: "Rest", cv: "--c-rest", icon: `<svg ${S}><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v3M10 2v3M14 2v3"/></svg>` }
+];
+const CAT = Object.fromEntries(CATS.map((c) => [c.id, c]));
+const ENERGY = ["low", "steady", "high"];
+const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WDL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>';
+const ICON_EDIT = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+const ICON_DEL = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>';
+const ICON_UP = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>';
+const ICON_DOWN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 
-  const STORAGE_KEY = "daylog_pwa_state_v1";
-  const THEME_KEY = "daylog_theme_pref";
-  const INSTALL_DISMISSED_KEY = "daylog_install_dismissed";
-  const TIMER_KEY = "daylog_active_timer_v1";
+/* ---------- helpers ---------- */
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = (n) => String(n).padStart(2, "0");
+const ds = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const pd = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const shift = (s, n) => { const d = pd(s); d.setDate(d.getDate() + n); return ds(d); };
+const today = () => ds(new Date());
+const fmt = (m) => { m = Math.max(0, Math.round(m || 0)); if (m < 60) return m + "m"; const h = Math.floor(m / 60), r = m % 60; return r ? `${h}h ${r}m` : `${h}h`; };
+const longDate = (s) => { const d = pd(s); return `${WD[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
+const shortDate = (s) => { const d = pd(s); return `${WD[d.getDay()]}, ${d.getDate()} ${MON[d.getMonth()]}`; };
+const t12 = (t) => { if (!t) return ""; const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${pad(m)} ${h >= 12 ? "PM" : "AM"}`; };
+const addMin = (t, n) => { if (!t) return ""; const [h, m] = t.split(":").map(Number); const x = (((h * 60 + m + n) % 1440) + 1440) % 1440; return pad(Math.floor(x / 60)) + ":" + pad(x % 60); };
+const nowT = () => { const d = new Date(); return pad(d.getHours()) + ":" + pad(Math.floor(d.getMinutes() / 5) * 5); };
+const timeOf = (ms) => { const d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+const uid = () => "a" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+const sum = (arr) => arr.reduce((s, e) => s + (Number(e.duration) || 0), 0);
+const cv = (c) => `var(${c.cv})`;
+const tint = (c, p) => `color-mix(in srgb, var(${c.cv}) ${p}%, transparent)`;
 
-  const CATEGORIES = [
-    { id: "Focus", label: "Focus", colorVar: "--chart-1", icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>` },
-    { id: "Fitness", label: "Fitness", colorVar: "--chart-2", icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 7-6-14-3 7H2"/></svg>` },
-    { id: "Learning", label: "Learning", colorVar: "--chart-3", icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>` },
-    { id: "Errands", label: "Errands", colorVar: "--chart-4", icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>` },
-    { id: "Social", label: "Social", colorVar: "--chart-5", icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>` },
-    { id: "Rest", label: "Rest", colorVar: "--chart-6", icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v3M10 2v3M14 2v3"/></svg>` }
-  ];
-  const CAT_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
-
-  const TEMPLATES = [
-    { title: "Deep work sprint", category: "Focus", duration: 60 },
-    { title: "Brisk walk / run", category: "Fitness", duration: 30 },
-    { title: "Reading & notes", category: "Learning", duration: 25 },
-    { title: "Tea & reset", category: "Rest", duration: 15 }
-  ];
-
-  const $ = (id) => document.getElementById(id);
-
-  function localDateStr(dateObj) {
-    return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, "0")}-${String(dateObj.getDate()).padStart(2, "0")}`;
-  }
-  function parseDateStr(str) {
-    const [y, m, d] = str.split("-").map(Number);
-    return new Date(y, m - 1, d);
-  }
-  function shiftDateStr(str, days) {
-    const dt = parseDateStr(str);
-    dt.setDate(dt.getDate() + days);
-    return localDateStr(dt);
-  }
-  function formatDuration(mins) {
-    const m = Math.max(0, Math.round(mins || 0));
-    if (m < 60) return `${m}m`;
-    const h = Math.floor(m / 60);
-    const rem = m % 60;
-    return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
-  }
-  function formatTime12(hhmm) {
-    if (!hhmm) return "";
-    const [h, m] = hhmm.split(":").map(Number);
-    if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
-    return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
-  }
-  function formatTimeShort(hhmm) {
-    if (!hhmm) return "Flex";
-    const [h, m] = hhmm.split(":").map(Number);
-    if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
-    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-  }
-  function addMinutesToTime(hhmm, mins) {
-    if (!hhmm) return "";
-    const [h, m] = hhmm.split(":").map(Number);
-    if (Number.isNaN(h) || Number.isNaN(m)) return "";
-    const total = (h * 60 + m + mins) % 1440;
-    return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-  }
-  function nowTimeRounded() {
-    const d = new Date();
-    return `${String(d.getHours()).padStart(2, "0")}:${String(Math.floor(d.getMinutes() / 5) * 5).padStart(2, "0")}`;
-  }
-  function uid() {
-    return "act_" + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
-  }
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-  }
-
-  function buildSampleEntries() {
-    const today = localDateStr(new Date());
-    const d = (offset) => shiftDateStr(today, offset);
-    let seq = 1;
-    const mk = (offset, title, category, start, duration, done, energy, note) => ({
-      id: "sample_" + (seq++), date: d(offset), title, category, start, duration, done, energy, note: note || "", createdAt: Date.now() - seq * 60000
-    });
-    return [
-      mk(0, "Morning mobility & brisk walk", "Fitness", "07:15", 35, true, "high", "Fresh air and sunlight before opening messages."),
-      mk(0, "Plan priorities & triage inbox", "Focus", "09:00", 25, true, "steady", "Locked in the top 3 outcomes for the day."),
-      mk(0, "Deep work: project architecture doc", "Focus", "09:30", 90, true, "high", "Finished draft and outlined open questions."),
-      mk(0, "Lunch break outside", "Rest", "12:15", 40, true, "steady", ""),
-      mk(0, "Read technical chapter & notes", "Learning", "14:00", 45, true, "steady", "Captured key trade-offs and examples."),
-      mk(0, "Grocery run & meal prep", "Errands", "17:30", 45, false, "low", "Coffee beans, greens, and fruit."),
-      mk(0, "Catch up with family", "Social", "19:30", 30, false, "steady", ""),
-
-      mk(-1, "Strength circuit", "Fitness", "07:30", 45, true, "high", "Upper body progression."),
-      mk(-1, "Quarterly roadmap planning", "Focus", "09:30", 120, true, "high", ""),
-      mk(-1, "Systems design podcast notes", "Learning", "13:30", 40, true, "steady", ""),
-      mk(-1, "Coffee with friend", "Social", "16:30", 60, true, "high", ""),
-      mk(-1, "Evening stretch & unwind", "Rest", "18:30", 25, true, "low", ""),
-
-      mk(-2, "Morning 5K easy run", "Fitness", "07:00", 30, true, "high", ""),
-      mk(-2, "Code reviews & bug fixes", "Focus", "09:15", 130, true, "steady", ""),
-      mk(-2, "Laundry & tidy workspace", "Errands", "13:00", 35, true, "low", ""),
-      mk(-2, "Online course module 4", "Learning", "15:00", 55, true, "steady", ""),
-      mk(-2, "Board game night", "Social", "19:00", 90, true, "high", ""),
-
-      mk(-3, "Deep work sprint", "Focus", "09:00", 160, true, "high", "Shipped main milestone."),
-      mk(-3, "Yoga flow", "Fitness", "12:30", 30, true, "steady", ""),
-      mk(-3, "Read nonfiction book", "Learning", "16:00", 45, true, "steady", ""),
-      mk(-3, "Errands & pharmacy", "Errands", "17:30", 30, true, "low", ""),
-
-      mk(-4, "Walk along the park", "Fitness", "08:00", 40, true, "steady", ""),
-      mk(-4, "Writing & editing notes", "Focus", "10:00", 105, true, "high", ""),
-      mk(-4, "Power nap & tea", "Rest", "14:00", 30, true, "low", ""),
-      mk(-4, "Dinner with team", "Social", "19:00", 85, true, "high", ""),
-
-      mk(-5, "Prototype polish sprint", "Focus", "09:30", 115, true, "high", ""),
-      mk(-5, "Cycling session", "Fitness", "17:00", 50, true, "high", ""),
-      mk(-5, "Language practice", "Learning", "20:00", 25, true, "steady", ""),
-
-      mk(-6, "Weekly review", "Focus", "10:00", 70, true, "steady", ""),
-      mk(-6, "Long weekend hike", "Fitness", "11:30", 80, true, "high", ""),
-      mk(-6, "Brunch with friends", "Social", "13:30", 75, true, "high", ""),
-      mk(-6, "Quiet reading & rest", "Rest", "16:30", 50, true, "low", ""),
-
-      mk(-8, "Morning run", "Fitness", "07:30", 35, true, "high", ""),
-      mk(-8, "Spec drafting", "Focus", "09:30", 140, true, "high", ""),
-      mk(-8, "Study flashcards", "Learning", "15:00", 30, true, "steady", ""),
-
-      mk(-9, "Grocery shopping", "Errands", "11:00", 50, true, "low", ""),
-      mk(-9, "Design exploration", "Focus", "13:30", 95, true, "steady", ""),
-      mk(-9, "Evening stretch", "Rest", "20:30", 20, true, "low", ""),
-
-      mk(-12, "Interval training", "Fitness", "07:00", 40, true, "high", ""),
-      mk(-12, "Focus block", "Focus", "09:30", 150, true, "high", ""),
-      mk(-12, "Book club", "Social", "19:00", 70, true, "steady", ""),
-
-      mk(-15, "Long focus block", "Focus", "09:00", 180, true, "high", ""),
-      mk(-15, "Walk & call home", "Social", "17:30", 45, true, "steady", "")
-    ];
-  }
-
-  function defaultState() {
-    return {
-      entries: buildSampleEntries(),
-      dailyGoal: 360,
-      categoryGoals: { Focus: 180, Fitness: 30, Learning: 45, Errands: 0, Social: 0, Rest: 30 }
-    };
-  }
-
-  function loadState() {
+/* ---------- data cleaning (also used for imports) ---------- */
+function cleanEntry(e, seen) {
+  if (!e || typeof e !== "object") return null;
+  const date = String(e.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(pd(date).getTime())) return null;
+  const title = String(e.title || "").trim().slice(0, 120);
+  if (!title) return null;
+  let id = String(e.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+  if (!id || seen.has(id)) id = uid();
+  seen.add(id);
+  const start = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(e.start || "")) ? e.start : "";
+  const dur = Math.round(Number(e.duration));
+  return {
+    id, date, title, category: CAT[e.category] ? e.category : "Focus", start,
+    duration: dur >= 1 ? Math.min(1440, dur) : 30, done: !!e.done,
+    energy: ENERGY.includes(e.energy) ? e.energy : "steady",
+    note: String(e.note || "").slice(0, 500), createdAt: Number(e.createdAt) || Date.now()
+  };
+}
+function cleanEntries(arr) {
+  const seen = new Set(), out = []; let skipped = 0;
+  (Array.isArray(arr) ? arr : []).forEach((e) => { const c = cleanEntry(e, seen); c ? out.push(c) : skipped++; });
+  return { out, skipped };
+}
+const defGoals = () => ({ Focus: 180, Fitness: 30, Learning: 45, Errands: 0, Social: 0, Rest: 30 });
+const defTpls = () => [
+  { id: "t1", title: "Deep work sprint", category: "Focus", duration: 60 },
+  { id: "t2", title: "Brisk walk / run", category: "Fitness", duration: 30 },
+  { id: "t3", title: "Reading & notes", category: "Learning", duration: 25 },
+  { id: "t4", title: "Tea & reset", category: "Rest", duration: 15 }
+];
+function cleanGoals(g) {
+  const d = defGoals(); if (!g || typeof g !== "object") return d;
+  CATS.forEach((c) => { const v = Math.round(Number(g[c.id])); if (v >= 0) d[c.id] = Math.min(720, v); });
+  return d;
+}
+const clampGoal = (v) => { v = Math.round(Number(v)); return v >= 30 ? Math.min(720, v) : 360; };
+function cleanTpls(arr) {
+  const out = []; (Array.isArray(arr) ? arr : []).slice(0, 20).forEach((t) => {
+    if (!t || typeof t !== "object") return; const title = String(t.title || "").trim().slice(0, 60); if (!title) return;
+    const d = Math.round(Number(t.duration));
+    out.push({ id: uid(), title, category: CAT[t.category] ? t.category : "Focus", duration: d >= 1 ? Math.min(1440, d) : 30 });
+  });
+  return out;
+}
+function cleanTimer(t) {
+  if (!t || typeof t !== "object" || !t.running) return null;
+  return { running: true, paused: !!t.paused, accum: Math.max(0, Number(t.accum) || 0), since: Number(t.since) || Date.now(), first: Number(t.first) || Date.now() };
+}
+function fresh() { return { v: 2, entries: [], dailyGoal: 360, categoryGoals: defGoals(), templates: defTpls(), theme: "auto", timer: null, timerCat: "Focus" }; }
+function normalize(p) {
+  const s = fresh(); if (!p || typeof p !== "object") return s;
+  s.entries = cleanEntries(p.entries).out; s.dailyGoal = clampGoal(p.dailyGoal); s.categoryGoals = cleanGoals(p.categoryGoals);
+  if (Array.isArray(p.templates)) s.templates = cleanTpls(p.templates);
+  s.theme = ["auto", "light", "dark"].includes(p.theme) ? p.theme : "auto";
+  s.timer = cleanTimer(p.timer); s.timerCat = CAT[p.timerCat] ? p.timerCat : "Focus";
+  return s;
+}
+function load() {
+  try { const raw = localStorage.getItem(KEY); if (raw) return normalize(JSON.parse(raw)); } catch (e) {}
+  const s = fresh();
+  for (const oldKey of OLDKEYS) {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return defaultState();
-      const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.entries)) return defaultState();
-      return {
-        entries: parsed.entries,
-        dailyGoal: Number(parsed.dailyGoal) || 360,
-        categoryGoals: parsed.categoryGoals || defaultState().categoryGoals
-      };
-    } catch { return defaultState(); }
-  }
-  function saveState() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
-  }
-
-  // Theme management
-  function isDarkNow() {
-    const attr = document.documentElement.getAttribute("data-theme");
-    if (attr === "dark") return true;
-    if (attr === "light") return false;
-    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  }
-  function applyTheme(pref) {
-    if (pref === "light" || pref === "dark") {
-      document.documentElement.setAttribute("data-theme", pref);
-    } else {
-      document.documentElement.removeAttribute("data-theme");
-    }
-    const dark = isDarkNow();
-    $("theme-icon-moon").classList.toggle("hidden", dark);
-    $("theme-icon-sun").classList.toggle("hidden", !dark);
-    const meta = $("meta-theme-color");
-    if (meta) meta.setAttribute("content", dark ? "#0b0f19" : "#4f46e5");
-  }
-  function initTheme() {
-    let saved = "system";
-    try { saved = localStorage.getItem(THEME_KEY) || "system"; } catch {}
-    applyTheme(saved);
-    if (window.matchMedia) {
-      window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-        if (!document.documentElement.getAttribute("data-theme")) applyTheme("system");
-      });
-    }
-  }
-
-  // State
-  let state = loadState();
-  let selectedDate = localDateStr(new Date());
-  let activeTab = "timeline";
-  let activeCategoryFilter = "All";
-  let quickCategory = "Focus";
-  let searchQuery = "";
-  let sortMode = "time";
-  let breakdownScope = "week";
-  let modalEnergy = "steady";
-  let lastDeleted = null;
-  let toastTimer = null;
-  let deferredInstallPrompt = null;
-
-  // Timestamp-backed timer (survives phone lock & page reload)
-  let timer = { running: false, paused: false, accumMs: 0, startMs: 0, startedAtTime: "", category: "Focus" };
-  let timerInterval = null;
-
-  function loadTimer() {
-    try {
-      const raw = localStorage.getItem(TIMER_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.running) timer = parsed;
-    } catch {}
-  }
-  function saveTimer() {
-    try {
-      if (timer.running) localStorage.setItem(TIMER_KEY, JSON.stringify(timer));
-      else localStorage.removeItem(TIMER_KEY);
-    } catch {}
-  }
-  function timerElapsedSec() {
-    if (!timer.running) return 0;
-    const live = timer.paused ? 0 : Math.max(0, Date.now() - timer.startMs);
-    return Math.floor((timer.accumMs + live) / 1000);
-  }
-  function formatTimerClock(sec) {
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-    return h > 0
-      ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
-      : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  }
-  function ensureTimerTicker() {
-    clearInterval(timerInterval);
-    if (timer.running && !timer.paused) {
-      timerInterval = setInterval(() => {
-        $("timer-display").textContent = formatTimerClock(timerElapsedSec());
-      }, 1000);
-    }
-  }
-  function updateTimerUI() {
-    $("timer-controls-idle").classList.toggle("hidden", timer.running);
-    $("timer-controls-active").classList.toggle("hidden", !timer.running);
-    $("timer-display").textContent = formatTimerClock(timerElapsedSec());
-    $("btn-timer-pause").textContent = timer.paused ? "Resume" : "Pause";
-    if (timer.category) $("timer-category").value = timer.category;
-    const ind = $("timer-indicator");
-    ind.style.backgroundColor = !timer.running ? "var(--muted)" : timer.paused ? "var(--warning)" : "var(--error)";
-    ind.style.opacity = timer.running ? "1" : "0.45";
-    ind.classList.toggle("pulse-dot", timer.running && !timer.paused);
-    ensureTimerTicker();
-  }
-
-  function showToast(msg, undoCallback) {
-    const toast = $("toast");
-    $("toast-msg").textContent = msg;
-    const act = $("toast-action");
-    if (undoCallback) {
-      act.classList.remove("hidden");
-      act.onclick = () => { undoCallback(); toast.classList.add("hidden"); clearTimeout(toastTimer); };
-    } else {
-      act.classList.add("hidden");
-      act.onclick = null;
-    }
-    toast.classList.remove("hidden");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.classList.add("hidden"), undoCallback ? 5000 : 2800);
-  }
-
-  function getEntriesForDate(ds) {
-    return state.entries.filter((e) => e.date === ds);
-  }
-  function computeStreak() {
-    const activeDates = new Set(state.entries.filter((e) => (e.duration || 0) > 0).map((e) => e.date));
-    const today = localDateStr(new Date());
-    let cursor = activeDates.has(today) ? today : shiftDateStr(today, -1);
-    let streak = 0;
-    while (activeDates.has(cursor)) { streak++; cursor = shiftDateStr(cursor, -1); }
-    return streak;
-  }
-
-  function populateStaticSelects() {
-    const opts = CATEGORIES.map((c) => `<option value="${c.id}">${c.label}</option>`).join("");
-    $("modal-input-category").innerHTML = opts;
-    $("timer-category").innerHTML = opts;
-  }
-
-  function renderQuickCatPills() {
-    $("quick-cat-pills").innerHTML = CATEGORIES.map((c) => {
-      const active = quickCategory === c.id;
-      return `<button type="button" data-qcat="${c.id}" class="chip" style="${active
-        ? `background-color:color-mix(in srgb,var(${c.colorVar}) 18%,transparent);border-color:var(${c.colorVar});color:var(--fg);font-weight:600;`
-        : ``}">
-        <span style="color:var(${c.colorVar});display:inline-flex;">${c.icon}</span>${c.label}
-      </button>`;
-    }).join("");
-    $("quick-cat-pills").querySelectorAll("button[data-qcat]").forEach((btn) => {
-      btn.onclick = () => { quickCategory = btn.dataset.qcat; renderQuickCatPills(); };
-    });
-  }
-
-  function renderHero() {
-    const today = localDateStr(new Date());
-    const dt = parseDateStr(selectedDate);
-    const goal = Math.max(15, Number(state.dailyGoal) || 360);
-    const dayEntries = getEntriesForDate(selectedDate);
-    const totalMin = dayEntries.reduce((s, e) => s + (Number(e.duration) || 0), 0);
-    const doneCount = dayEntries.filter((e) => e.done).length;
-    const pct = Math.round((totalMin / goal) * 100);
-
-    $("btn-jump-today").classList.toggle("hidden", selectedDate === today);
-    $("date-picker").value = selectedDate;
-
-    const isToday = selectedDate === today;
-    const isYest = selectedDate === shiftDateStr(today, -1);
-    const isTom = selectedDate === shiftDateStr(today, 1);
-    $("hero-weekday").textContent = isToday ? "Today" : isYest ? "Yesterday" : isTom ? "Tomorrow" : dt.toLocaleDateString(undefined, { weekday: "long" });
-    $("hero-date").textContent = dt.toLocaleDateString(undefined, { weekday: isToday || isYest || isTom ? "short" : undefined, month: "long", day: "numeric" });
-    $("hero-goal-badge").classList.toggle("hidden", totalMin < goal);
-
-    const diff = goal - totalMin;
-    $("hero-summary-line").textContent = dayEntries.length === 0
-      ? "No activities yet — add one quick block to get moving."
-      : diff > 0
-        ? `${pct}% of your daily goal logged · ${formatDuration(diff)} to go.`
-        : `Daily goal complete — ${formatDuration(Math.abs(diff))} above target.`;
-
-    $("pill-streak").textContent = `${computeStreak()}d streak`;
-    $("pill-done").textContent = `${doneCount}/${dayEntries.length} done`;
-
-    const totals = {};
-    for (const e of dayEntries) totals[e.category] = (totals[e.category] || 0) + (Number(e.duration) || 0);
-    const top = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
-    if (top) {
-      const cat = CAT_MAP[top[0]] || CATEGORIES[0];
-      $("pill-top-dot").style.backgroundColor = `var(${cat.colorVar})`;
-      $("pill-top-text").textContent = `${cat.label} · ${formatDuration(top[1])}`;
-    } else {
-      $("pill-top-dot").style.backgroundColor = "var(--border)";
-      $("pill-top-text").textContent = "No focus yet";
-    }
-
-    // Multi-segment progress ring
-    const r = 48, circ = 2 * Math.PI * r, gap = 3;
-    const baseScale = Math.max(goal, totalMin, 1);
-    let svg = `<circle cx="60" cy="60" r="${r}" fill="none" stroke="color-mix(in srgb,var(--fg) 10%,transparent)" stroke-width="11"/>`;
-    let offset = 0;
-    const activeCats = CATEGORIES.map((c) => ({ ...c, mins: totals[c.id] || 0 })).filter((c) => c.mins > 0);
-    activeCats.forEach((c) => {
-      const rawLen = (c.mins / baseScale) * circ;
-      const segLen = activeCats.length > 1 ? Math.max(2, rawLen - gap) : rawLen;
-      svg += `<circle class="ring-seg" data-ring-cat="${c.id}" data-ring-mins="${c.mins}" cx="60" cy="60" r="${r}" fill="none" stroke="var(${c.colorVar})" stroke-width="11" stroke-linecap="round" stroke-dasharray="${segLen} ${circ}" stroke-dashoffset="${-offset}"><title>${c.label}: ${formatDuration(c.mins)}</title></circle>`;
-      offset += rawLen;
-    });
-    const ringEl = $("hero-ring");
-    ringEl.innerHTML = svg;
-    $("ring-value").textContent = formatDuration(totalMin);
-    $("ring-label").textContent = `of ${formatDuration(goal)}`;
-    ringEl.querySelectorAll("[data-ring-cat]").forEach((el) => {
-      el.onmouseenter = () => { $("ring-value").textContent = formatDuration(Number(el.dataset.ringMins)); $("ring-label").textContent = el.dataset.ringCat; };
-      el.onmouseleave = () => { $("ring-value").textContent = formatDuration(totalMin); $("ring-label").textContent = `of ${formatDuration(goal)}`; };
-    });
-
-    // 7-day week ribbon
-    const endRef = selectedDate > today ? selectedDate : today;
-    let ribbonDays = [];
-    for (let i = -6; i <= 0; i++) ribbonDays.push(shiftDateStr(endRef, i));
-    if (!ribbonDays.includes(selectedDate)) {
-      ribbonDays = [];
-      for (let i = -3; i <= 3; i++) ribbonDays.push(shiftDateStr(selectedDate, i));
-    }
-    $("week-ribbon").innerHTML = ribbonDays.map((ds) => {
-      const dObj = parseDateStr(ds);
-      const mins = getEntriesForDate(ds).reduce((s, e) => s + (Number(e.duration) || 0), 0);
-      const pctDay = Math.min(100, Math.round((mins / goal) * 100));
-      const active = ds === selectedDate;
-      const isT = ds === today;
-      return `<button type="button" data-ribbon-date="${ds}" class="day-pill ${active ? "day-pill--active" : ""}">
-        <span class="day-pill-wd">${dObj.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
-        <span class="day-pill-num tabular" style="${isT && !active ? "color:var(--primary);" : ""}">${dObj.getDate()}</span>
-        <span class="day-pill-track"><span class="day-pill-fill" style="display:block;width:${pctDay}%;background-color:${mins >= goal ? "var(--success)" : "var(--primary)"};"></span></span>
-      </button>`;
-    }).join("");
-    $("week-ribbon").querySelectorAll("button[data-ribbon-date]").forEach((btn) => {
-      btn.onclick = () => { selectedDate = btn.dataset.ribbonDate; renderAll(); };
-    });
-  }
-
-  function renderCategoryFilters() {
-    const dayEntries = getEntriesForDate(selectedDate);
-    const counts = { All: dayEntries.length };
-    for (const e of dayEntries) counts[e.category] = (counts[e.category] || 0) + 1;
-    const items = [{ id: "All", label: "All", colorVar: null }, ...CATEGORIES.filter((c) => (counts[c.id] || 0) > 0 || activeCategoryFilter === c.id)];
-    $("category-filters").innerHTML = items.map((item) => {
-      const active = activeCategoryFilter === item.id;
-      const dot = item.colorVar ? `<span class="dot" style="background-color:var(${item.colorVar});"></span>` : "";
-      return `<button type="button" data-filter="${item.id}" class="chip ${active ? "chip--active" : ""}">${dot}${item.label} <span class="muted tabular">${counts[item.id] || 0}</span></button>`;
-    }).join("");
-    $("category-filters").querySelectorAll("button[data-filter]").forEach((btn) => {
-      btn.onclick = () => { activeCategoryFilter = btn.dataset.filter; renderCategoryFilters(); renderActivityList(); };
-    });
-  }
-
-  function energyDotsHtml(energy) {
-    const level = energy === "high" ? 3 : energy === "low" ? 1 : 2;
-    const label = energy === "high" ? "High energy" : energy === "low" ? "Low energy" : "Steady energy";
-    const fill = level === 3 ? "var(--success)" : level === 2 ? "var(--primary)" : "var(--warning)";
-    return `<span class="energy-dots" title="${label}" aria-label="${label}">${[1, 2, 3].map((i) =>
-      `<span class="energy-dot" style="background-color:${i <= level ? fill : "color-mix(in srgb,var(--fg) 16%,transparent)"};"></span>`
-    ).join("")}</span>`;
-  }
-
-  function renderActivityList() {
-    const dayEntries = getEntriesForDate(selectedDate);
-    const q = searchQuery.trim().toLowerCase();
-    let filtered = dayEntries.filter((e) => {
-      if (activeCategoryFilter !== "All" && e.category !== activeCategoryFilter) return false;
-      if (q && !(`${e.title} ${e.note || ""} ${e.category}`.toLowerCase().includes(q))) return false;
-      return true;
-    }).slice().sort((a, b) => {
-      if (sortMode === "duration") return (b.duration || 0) - (a.duration || 0);
-      if (sortMode === "recent") return (b.createdAt || 0) - (a.createdAt || 0);
-      if (a.start && b.start) return a.start.localeCompare(b.start);
-      if (a.start) return -1;
-      if (b.start) return 1;
-      return (a.createdAt || 0) - (b.createdAt || 0);
-    });
-
-    const listEl = $("activity-list");
-    const emptyEl = $("empty-state");
-    if (filtered.length === 0) {
-      listEl.innerHTML = "";
-      emptyEl.classList.remove("hidden");
-      $("empty-title").textContent = dayEntries.length > 0 ? "No matching activities" : "Your timeline is wide open";
-      $("empty-subtitle").textContent = dayEntries.length > 0 ? "Try clearing your search or switching category filters." : "Add something above, tap a quick template, or press the + button to log an activity.";
-    } else {
-      emptyEl.classList.add("hidden");
-      listEl.innerHTML = filtered.map((e, idx) => {
-        const cat = CAT_MAP[e.category] || CATEGORIES[0];
-        const range = e.start ? `${formatTime12(e.start)} – ${formatTime12(addMinutesToTime(e.start, e.duration))}` : "Flexible time";
-        const isLast = idx === filtered.length - 1;
-        return `<div class="tl-row" style="animation-delay:${Math.min(idx * 30, 180)}ms;">
-          <div class="tl-rail">
-            <span class="tl-time tabular">${formatTimeShort(e.start)}</span>
-            <div class="tl-node-col">
-              <span class="tl-node" style="background-color:color-mix(in srgb,var(${cat.colorVar}) 16%,transparent);color:var(${cat.colorVar});">${cat.icon}</span>
-              ${!isLast ? `<span class="tl-line"></span>` : ""}
-            </div>
-          </div>
-          <div class="tl-card">
-            <button type="button" data-toggle="${e.id}" aria-label="${e.done ? "Mark incomplete" : "Mark complete"}" class="check-btn ${e.done ? "check-btn--done" : ""}" style="${e.done ? `background-color:var(${cat.colorVar});border-color:var(${cat.colorVar});` : ""}">
-              ${e.done ? `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>` : ""}
-            </button>
-            <div class="tl-body">
-              <div class="tl-title-row">
-                <span class="tl-title" style="${e.done ? "opacity:0.84;" : ""}">${escapeHtml(e.title)}</span>
-                <span class="tl-cat-badge" style="background-color:color-mix(in srgb,var(${cat.colorVar}) 13%,transparent);">${cat.label}</span>
-              </div>
-              <div class="tl-meta tabular"><span>${range}</span>${energyDotsHtml(e.energy)}</div>
-              ${e.note ? `<p class="tl-note">${escapeHtml(e.note)}</p>` : ""}
-            </div>
-            <div class="tl-right">
-              <span class="dur-badge tabular">${formatDuration(e.duration)}</span>
-              <div class="row-actions">
-                <button type="button" data-edit="${e.id}" class="btn btn-ghost" aria-label="Edit activity">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                </button>
-                <button type="button" data-delete="${e.id}" class="btn btn-ghost" aria-label="Delete activity">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>`;
-      }).join("");
-      listEl.querySelectorAll("button[data-toggle]").forEach((btn) => {
-        btn.onclick = () => {
-          const item = state.entries.find((x) => x.id === btn.dataset.toggle);
-          if (!item) return;
-          item.done = !item.done;
-          saveState(); renderAll();
-        };
-      });
-      listEl.querySelectorAll("button[data-edit]").forEach((btn) => { btn.onclick = () => openModal(btn.dataset.edit); });
-      listEl.querySelectorAll("button[data-delete]").forEach((btn) => { btn.onclick = () => deleteEntry(btn.dataset.delete); });
-    }
-
-    const totalShown = filtered.reduce((s, e) => s + (Number(e.duration) || 0), 0);
-    const totalAll = dayEntries.reduce((s, e) => s + (Number(e.duration) || 0), 0);
-    const diff = Math.max(15, Number(state.dailyGoal) || 360) - totalAll;
-    $("footer-summary").textContent = `${filtered.length} ${filtered.length === 1 ? "entry" : "entries"} · ${formatDuration(totalShown)}`;
-    $("footer-remaining").textContent = diff > 0 ? `${formatDuration(diff)} left for daily goal` : `Goal exceeded by ${formatDuration(Math.abs(diff))}`;
-    $("footer-remaining").style.color = diff <= 0 ? "var(--success)" : "var(--muted)";
-  }
-
-  function renderRightRail() {
-    const dayEntries = getEntriesForDate(selectedDate);
-    const totalMin = dayEntries.reduce((s, e) => s + (Number(e.duration) || 0), 0);
-    $("balance-total").textContent = formatDuration(totalMin);
-    const totals = {};
-    for (const e of dayEntries) totals[e.category] = (totals[e.category] || 0) + (Number(e.duration) || 0);
-
-    $("balance-bars").innerHTML = CATEGORIES.map((c) => {
-      const mins = totals[c.id] || 0;
-      const catGoal = Number((state.categoryGoals && state.categoryGoals[c.id]) || 0);
-      const pct = Math.min(100, Math.round((mins / (catGoal > 0 ? catGoal : Math.max(totalMin, 60))) * 100));
-      const meta = catGoal > 0 ? `${formatDuration(mins)} / ${formatDuration(catGoal)}` : formatDuration(mins);
-      return `<div class="bar-item">
-        <div class="bar-label"><span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;"><span class="dot" style="background-color:var(${c.colorVar});"></span>${c.label}</span><span class="muted tabular">${meta}</span></div>
-        <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background-color:var(${c.colorVar});"></div></div>
-      </div>`;
-    }).join("");
-
-    $("template-grid").innerHTML = TEMPLATES.map((t, i) => {
-      const c = CAT_MAP[t.category];
-      return `<button type="button" data-tpl="${i}" class="tpl-card">
-        <span class="tpl-icon" style="background-color:color-mix(in srgb,var(${c.colorVar}) 16%,transparent);color:var(${c.colorVar});">${c.icon}</span>
-        <div><p class="tpl-title">${t.title}</p><p class="tpl-dur tabular">${formatDuration(t.duration)}</p></div>
-      </button>`;
-    }).join("");
-    $("template-grid").querySelectorAll("button[data-tpl]").forEach((btn) => {
-      btn.onclick = () => {
-        const t = TEMPLATES[Number(btn.dataset.tpl)];
-        state.entries.push({ id: uid(), date: selectedDate, title: t.title, category: t.category, start: nowTimeRounded(), duration: t.duration, done: true, energy: "steady", note: "", createdAt: Date.now() });
-        saveState(); renderAll();
-        showToast(`Logged "${t.title}" (${formatDuration(t.duration)})`);
-      };
-    });
-
-    const goal = Math.max(15, Number(state.dailyGoal) || 360);
-    const days = [];
-    for (let i = -6; i <= 0; i++) {
-      const ds = shiftDateStr(selectedDate, i);
-      days.push({ ds, mins: getEntriesForDate(ds).reduce((s, e) => s + (Number(e.duration) || 0), 0), lbl: parseDateStr(ds).toLocaleDateString(undefined, { weekday: "narrow" }) });
-    }
-    const maxM = Math.max(goal, ...days.map((d) => d.mins), 60);
-    $("mini-rhythm").innerHTML = days.map((d) => {
-      const h = Math.max(d.mins > 0 ? 12 : 4, Math.round((d.mins / maxM) * 100));
-      const isSel = d.ds === selectedDate;
-      const color = isSel ? "var(--primary)" : d.mins >= goal ? "var(--success)" : "color-mix(in srgb,var(--chart-1) 46%,transparent)";
-      return `<button type="button" data-mini-date="${d.ds}" class="mini-bar-btn" title="${formatDuration(d.mins)}">
-        <span class="mini-bar" style="height:${h}%;background-color:${color};"></span>
-        <span class="mini-lbl ${isSel ? "mini-lbl--active" : ""}">${d.lbl}</span>
-      </button>`;
-    }).join("");
-    $("mini-rhythm").querySelectorAll("button[data-mini-date]").forEach((btn) => {
-      btn.onclick = () => { selectedDate = btn.dataset.miniDate; renderAll(); };
-    });
-  }
-
-  function renderInsights() {
-    const goal = Math.max(15, Number(state.dailyGoal) || 360);
-    const days = [];
-    for (let i = -6; i <= 0; i++) {
-      const ds = shiftDateStr(selectedDate, i);
-      const entries = getEntriesForDate(ds);
-      days.push({ date: ds, short: parseDateStr(ds).toLocaleDateString(undefined, { weekday: "short" }).slice(0, 3), dayNum: parseDateStr(ds).getDate(), mins: entries.reduce((s, e) => s + (Number(e.duration) || 0), 0), entries });
-    }
-    const weekEntries = days.flatMap((d) => d.entries);
-    const weekTotal = weekEntries.reduce((s, e) => s + (Number(e.duration) || 0), 0);
-    const weekDone = weekEntries.filter((e) => e.done).length;
-    const today = localDateStr(new Date());
-    let bestMins = 0, bestDate = "", goalHits = 0;
-    for (let i = -27; i <= 0; i++) {
-      const ds = shiftDateStr(today, i);
-      const m = getEntriesForDate(ds).reduce((s, e) => s + (Number(e.duration) || 0), 0);
-      if (m > bestMins) { bestMins = m; bestDate = ds; }
-      if (m >= goal) goalHits++;
-    }
-
-    $("ins-week-total").textContent = formatDuration(weekTotal);
-    $("ins-week-avg").textContent = `Avg ${formatDuration(weekTotal / 7)} / day`;
-    $("ins-completion").textContent = `${weekEntries.length ? Math.round((weekDone / weekEntries.length) * 100) : 0}%`;
-    $("ins-completion-sub").textContent = `${weekDone} of ${weekEntries.length} entries`;
-    $("ins-best-val").textContent = formatDuration(bestMins);
-    $("ins-best-date").textContent = bestDate ? parseDateStr(bestDate).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—";
-    $("ins-streak").textContent = `${computeStreak()}d`;
-    $("ins-goal-hits").textContent = `${goalHits} goal ${goalHits === 1 ? "day" : "days"} (28d)`;
-
-    // 7-day SVG chart
-    const maxVal = Math.max(goal * 1.15, ...days.map((d) => d.mins), 60);
-    const svgW = 440, svgH = 210, padL = 40, padR = 14, padT = 20, padB = 34;
-    const plotW = svgW - padL - padR, plotH = svgH - padT - padB;
-    const slotW = plotW / 7, barW = Math.min(36, slotW * 0.6);
-    const yFor = (v) => padT + plotH - (v / maxVal) * plotH;
-    const goalY = yFor(goal);
-    let svg = `<defs><linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)"/><stop offset="100%" stop-color="color-mix(in srgb,var(--primary) 55%,transparent)"/></linearGradient></defs>`;
-    [0, 0.5, 1].forEach((frac) => {
-      const val = Math.round((maxVal * frac) / 30) * 30;
-      const y = yFor(val);
-      if (y < padT - 4 || y > padT + plotH + 2) return;
-      svg += `<line x1="${padL}" y1="${y}" x2="${svgW - padR}" y2="${y}" stroke="var(--card-border)" stroke-width="1"/>`;
-      svg += `<text x="${padL - 7}" y="${y + 4}" text-anchor="end" font-size="12" fill="var(--muted)">${Math.round(val / 60 * 10) / 10}h</text>`;
-    });
-    svg += `<line x1="${padL}" y1="${goalY}" x2="${svgW - padR}" y2="${goalY}" stroke="var(--primary)" stroke-width="1.3" stroke-dasharray="5 4" opacity="0.7"/>`;
-    days.forEach((d, idx) => {
-      const cx = padL + slotW * idx + slotW / 2, bx = cx - barW / 2;
-      const bh = Math.max(d.mins > 0 ? 6 : 0, (d.mins / maxVal) * plotH), by = padT + plotH - bh;
-      const isSel = d.date === selectedDate;
-      const fill = isSel ? "url(#barGrad)" : d.mins >= goal ? "var(--success)" : "color-mix(in srgb,var(--chart-1) 46%,transparent)";
-      svg += `<g style="cursor:pointer;" data-jump-date="${d.date}" data-hover-txt="${d.short} ${d.dayNum} · ${formatDuration(d.mins)}">
-        <rect x="${cx - slotW / 2}" y="${padT}" width="${slotW}" height="${plotH + padB}" fill="transparent"/>
-        <rect x="${bx}" y="${by}" width="${barW}" height="${bh}" rx="8" fill="${fill}"/>
-        ${d.mins > 0 ? `<text x="${cx}" y="${Math.max(13, by - 6)}" text-anchor="middle" font-size="12" font-weight="${isSel ? "700" : "500"}" fill="${isSel ? "var(--fg)" : "var(--muted)"}" paint-order="stroke" stroke="var(--card)" stroke-width="4" stroke-linejoin="round">${formatDuration(d.mins)}</text>` : ""}
-        <text x="${cx}" y="${svgH - 10}" text-anchor="middle" font-size="12" font-weight="${isSel ? "700" : "500"}" fill="${isSel ? "var(--fg)" : "var(--muted)"}">${d.short}</text>
-      </g>`;
-    });
-    const svgEl = $("trend-chart");
-    svgEl.innerHTML = svg;
-    $("trend-hover-readout").textContent = `Goal ${formatDuration(goal)}`;
-    svgEl.querySelectorAll("[data-jump-date]").forEach((g) => {
-      g.onmouseenter = () => { $("trend-hover-readout").textContent = g.dataset.hoverTxt; };
-      g.onmouseleave = () => { $("trend-hover-readout").textContent = `Goal ${formatDuration(goal)}`; };
-      g.onclick = () => { selectedDate = g.dataset.jumpDate; renderAll(); };
-    });
-
-    // Donut
-    const isDay = breakdownScope === "day";
-    $("breakdown-day").classList.toggle("scope-btn--active", isDay);
-    $("breakdown-week").classList.toggle("scope-btn--active", !isDay);
-    const scoped = isDay ? getEntriesForDate(selectedDate) : weekEntries;
-    const scopeTotal = scoped.reduce((s, e) => s + (Number(e.duration) || 0), 0);
-    const byCat = CATEGORIES.map((c) => ({ ...c, mins: scoped.filter((e) => e.category === c.id).reduce((s, e) => s + (Number(e.duration) || 0), 0) })).filter((c) => c.mins > 0).sort((a, b) => b.mins - a.mins);
-    const dr = 38, dcirc = 2 * Math.PI * dr;
-    let doff = 0;
-    let donut = `<circle cx="50" cy="50" r="${dr}" fill="none" stroke="color-mix(in srgb,var(--fg) 10%,transparent)" stroke-width="14"/>`;
-    byCat.forEach((c) => {
-      const raw = (c.mins / Math.max(scopeTotal, 1)) * dcirc;
-      const len = byCat.length > 1 ? Math.max(2, raw - 2) : raw;
-      donut += `<circle cx="50" cy="50" r="${dr}" fill="none" stroke="var(${c.colorVar})" stroke-width="14" stroke-dasharray="${len} ${dcirc}" stroke-dashoffset="${-doff}"/>`;
-      doff += raw;
-    });
-    $("mix-donut").innerHTML = donut;
-    $("category-breakdown").innerHTML = byCat.length
-      ? byCat.map((c) => `<div class="bar-label"><span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;min-width:0;"><span class="dot" style="background-color:var(${c.colorVar});"></span>${c.label}</span><span class="tabular" style="font-weight:700;">${Math.round((c.mins / scopeTotal) * 100)}%</span></div>`).join("")
-      : `<p class="kpi-sub">No entries yet.</p>`;
-
-    // Heatmap
-    const endDate = parseDateStr(today);
-    const startOffset = -(21 + endDate.getDay());
-    $("heatmap-weekdays").innerHTML = ["S", "M", "T", "W", "T", "F", "S"].map((w) => `<span>${w}</span>`).join("");
-    let heat = "";
-    for (let i = startOffset; i < startOffset + 28; i++) {
-      const ds = shiftDateStr(today, i);
-      const mins = getEntriesForDate(ds).reduce((s, e) => s + (Number(e.duration) || 0), 0);
-      const ratio = mins / goal;
-      let bg = "color-mix(in srgb,var(--fg) 7%,transparent)", fg = "var(--muted)";
-      if (ratio > 0 && ratio < 0.4) { bg = "color-mix(in srgb,var(--primary) 26%,transparent)"; fg = "var(--fg)"; }
-      else if (ratio >= 0.4 && ratio < 0.78) { bg = "color-mix(in srgb,var(--primary) 58%,transparent)"; fg = "var(--fg)"; }
-      else if (ratio >= 0.78) { bg = "var(--primary)"; fg = "#fff"; }
-      const isSel = ds === selectedDate;
-      const isFut = ds > today;
-      heat += `<button type="button" data-heat-date="${ds}" class="heat-cell" title="${ds} · ${formatDuration(mins)}" style="background-color:${bg};color:${fg};${isFut ? "opacity:0.35;" : ""}${isSel ? "outline:2px solid var(--fg);outline-offset:2px;" : ""}">
-        <span class="heat-num tabular">${parseDateStr(ds).getDate()}</span>
-        ${mins > 0 ? `<span class="heat-hrs tabular">${Math.round(mins / 60 * 10) / 10}h</span>` : ""}
-      </button>`;
-    }
-    $("heatmap-grid").innerHTML = heat;
-    $("heatmap-grid").querySelectorAll("button[data-heat-date]").forEach((btn) => {
-      btn.onclick = () => { selectedDate = btn.dataset.heatDate; switchTab("timeline"); renderAll(); };
-    });
-
-    // Energy Profile
-    const eTotals = { high: 0, steady: 0, low: 0 };
-    weekEntries.forEach((e) => { eTotals[e.energy || "steady"] = (eTotals[e.energy || "steady"] || 0) + (Number(e.duration) || 0); });
-    const eSum = Math.max(1, eTotals.high + eTotals.steady + eTotals.low);
-    const eLevels = [{ id: "high", label: "High energy", color: "var(--success)" }, { id: "steady", label: "Steady", color: "var(--primary)" }, { id: "low", label: "Low / recharge", color: "var(--warning)" }];
-    $("energy-bars").innerHTML = eLevels.map((lv) => {
-      const mins = eTotals[lv.id], pct = weekEntries.length ? Math.round((mins / eSum) * 100) : 0;
-      return `<div class="bar-item"><div class="bar-label"><span style="font-weight:600;">${lv.label}</span><span class="muted tabular">${formatDuration(mins)} (${pct}%)</span></div><div class="bar-track" style="height:9px;"><div class="bar-fill" style="width:${pct}%;background-color:${lv.color};"></div></div></div>`;
-    }).join("");
-    $("energy-insight").textContent = weekEntries.length
-      ? `${Math.round((eTotals.high / eSum) * 100)}% of your logged week happened during high-energy sessions.`
-      : "Log activities with energy tags to reveal your pattern.";
-  }
-
-  function renderSettings() {
-    const g = Math.max(30, Number(state.dailyGoal) || 360);
-    $("goal-slider").value = String(g);
-    $("goal-readout").textContent = `${formatDuration(g)} (${g} min)`;
-    $("category-goals-grid").innerHTML = CATEGORIES.map((c) => {
-      const val = Number((state.categoryGoals && state.categoryGoals[c.id]) || 0);
-      return `<label class="goal-row"><span style="display:inline-flex;align-items:center;gap:7px;"><span style="color:var(${c.colorVar});display:inline-flex;">${c.icon}</span>${c.label}</span><input type="number" min="0" max="720" step="15" value="${val}" data-cat-goal="${c.id}" class="input input-sm tabular"/></label>`;
-    }).join("");
-    $("category-goals-grid").querySelectorAll("input[data-cat-goal]").forEach((inp) => {
-      inp.onchange = () => {
-        state.categoryGoals[inp.dataset.catGoal] = Math.max(0, Math.min(720, Number(inp.value) || 0));
-        saveState(); showToast("Category goal updated");
-      };
-    });
-    const uniqueDays = new Set(state.entries.map((e) => e.date)).size;
-    const totalMin = state.entries.reduce((s, e) => s + (Number(e.duration) || 0), 0);
-    $("storage-stats").textContent = `${state.entries.length} activities stored on this device across ${uniqueDays} days (${formatDuration(totalMin)} total).`;
-  }
-
-  function renderAll() {
-    renderHero();
-    renderQuickCatPills();
-    renderCategoryFilters();
-    renderActivityList();
-    renderRightRail();
-    if (activeTab === "insights") renderInsights();
-    if (activeTab === "settings") renderSettings();
-  }
-
-  function switchTab(tab) {
-    activeTab = tab;
-    ["timeline", "insights", "settings"].forEach((t) => {
-      const active = t === tab;
-      $(`tab-${t}`).setAttribute("aria-selected", active ? "true" : "false");
-      $(`bnav-${t}`).setAttribute("aria-selected", active ? "true" : "false");
-      $(`view-${t}`).classList.toggle("hidden", !active);
-    });
-    if (tab === "insights") renderInsights();
-    if (tab === "settings") renderSettings();
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function deleteEntry(id) {
-    const idx = state.entries.findIndex((e) => e.id === id);
-    if (idx === -1) return;
-    const removed = state.entries.splice(idx, 1)[0];
-    lastDeleted = { removed, idx };
-    saveState(); renderAll();
-    showToast(`Deleted "${removed.title}"`, () => {
-      if (!lastDeleted) return;
-      state.entries.splice(Math.min(lastDeleted.idx, state.entries.length), 0, lastDeleted.removed);
-      lastDeleted = null; saveState(); renderAll();
-    });
-  }
-
-  function setModalEnergy(val) {
-    modalEnergy = val;
-    $("modal-energy-group").querySelectorAll("button[data-energy]").forEach((b) => b.classList.toggle("chip--active", b.dataset.energy === val));
-  }
-
-  function openModal(editId, prefill) {
-    $("modal-form").reset();
-    if (editId) {
-      const item = state.entries.find((e) => e.id === editId);
-      if (!item) return;
-      $("modal-title").textContent = "Edit activity";
-      $("modal-id").value = item.id;
-      $("modal-input-title").value = item.title;
-      $("modal-input-category").value = item.category;
-      $("modal-input-date").value = item.date;
-      $("modal-input-start").value = item.start || "";
-      $("modal-input-duration").value = String(item.duration || 30);
-      $("modal-input-note").value = item.note || "";
-      $("modal-input-done").checked = Boolean(item.done);
-      setModalEnergy(item.energy || "steady");
-    } else {
-      $("modal-title").textContent = "Log activity";
-      $("modal-id").value = "";
-      $("modal-input-title").value = (prefill && prefill.title) || "";
-      $("modal-input-category").value = (prefill && prefill.category) || quickCategory || "Focus";
-      $("modal-input-date").value = (prefill && prefill.date) || selectedDate;
-      $("modal-input-start").value = (prefill && prefill.start) || nowTimeRounded();
-      $("modal-input-duration").value = String((prefill && prefill.duration) || 30);
-      $("modal-input-note").value = (prefill && prefill.note) || "";
-      $("modal-input-done").checked = true;
-      setModalEnergy("steady");
-    }
-    $("activity-modal").classList.remove("hidden");
-    setTimeout(() => $("modal-input-title").focus(), 60);
-  }
-  function closeModal() { $("activity-modal").classList.add("hidden"); }
-
-  function downloadFile(filename, content, mime) {
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click(); a.remove();
-    URL.revokeObjectURL(url);
-  }
-
-  // PWA Install & Service Worker
-  function isStandalone() {
-    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
-  }
-  function isIOS() {
-    return /iphone|ipad|ipod/i.test(window.navigator.userAgent);
-  }
-  function setupInstallUI() {
-    let dismissed = false;
-    try { dismissed = localStorage.getItem(INSTALL_DISMISSED_KEY) === "1"; } catch {}
-
-    window.addEventListener("beforeinstallprompt", (e) => {
-      e.preventDefault();
-      deferredInstallPrompt = e;
-      $("btn-install-settings").classList.remove("hidden");
-      if (!dismissed && !isStandalone()) {
-        $("install-banner").classList.remove("hidden");
-        $("btn-install-pwa").classList.remove("hidden");
-        $("install-hint").textContent = "Install for full-screen home screen access and offline use.";
+      const old = localStorage.getItem(oldKey);
+      if (old) {
+        const p = JSON.parse(old);
+        if (p && Array.isArray(p.entries)) {
+          s.entries = cleanEntries(p.entries.filter((e) => !String(e && e.id).startsWith("sample_"))).out;
+          s.dailyGoal = clampGoal(p.dailyGoal);
+          s.categoryGoals = cleanGoals(p.categoryGoals);
+          break;
+        }
       }
-    });
+    } catch (e) {}
+  }
+  return s;
+}
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
-    window.addEventListener("appinstalled", () => {
-      deferredInstallPrompt = null;
-      $("install-banner").classList.add("hidden");
-      $("btn-install-settings").classList.add("hidden");
-      $("pwa-status").textContent = "Daylog is installed on this device and works offline.";
-      showToast("Daylog installed!");
-    });
+function sampleEntries() {
+  const t = today(); let n = 0;
+  const mk = (o, title, category, start, duration, done, energy, note) => ({ id: "s" + (++n) + uid(), date: shift(t, o), title, category, start, duration, done, energy, note: note || "", createdAt: Date.now() - n * 60000 });
+  return [
+    mk(0, "Morning walk", "Fitness", "07:15", 35, true, "high", "Fresh air before messages."),
+    mk(0, "Plan priorities", "Focus", "09:00", 25, true, "steady"),
+    mk(0, "Deep work block", "Focus", "09:30", 90, true, "high", "Finished the draft."),
+    mk(0, "Lunch break outside", "Rest", "13:00", 40, true, "steady"),
+    mk(0, "Read a chapter", "Learning", "15:00", 45, false, "steady"),
+    mk(0, "Grocery run", "Errands", "18:00", 40, false, "low"),
+    mk(-1, "Strength circuit", "Fitness", "07:30", 45, true, "high"),
+    mk(-1, "Planning session", "Focus", "10:00", 120, true, "high"),
+    mk(-1, "Podcast notes", "Learning", "14:00", 40, true, "steady"),
+    mk(-1, "Coffee with friend", "Social", "17:00", 60, true, "high"),
+    mk(-2, "Easy 5K run", "Fitness", "07:00", 30, true, "high"),
+    mk(-2, "Reviews & fixes", "Focus", "09:15", 130, true, "steady"),
+    mk(-2, "Laundry & tidy up", "Errands", "13:00", 35, true, "low"),
+    mk(-2, "Online course", "Learning", "15:00", 55, true, "steady"),
+    mk(-3, "Deep work sprint", "Focus", "09:00", 160, true, "high"),
+    mk(-3, "Yoga flow", "Fitness", "12:30", 30, true, "steady"),
+    mk(-3, "Family dinner", "Social", "20:00", 70, true, "high"),
+    mk(-4, "Park walk", "Fitness", "08:00", 40, true, "steady"),
+    mk(-4, "Writing notes", "Focus", "10:00", 105, true, "high"),
+    mk(-4, "Power nap", "Rest", "14:00", 30, true, "low"),
+    mk(-5, "Project sprint", "Focus", "09:30", 115, true, "high"),
+    mk(-5, "Cycling", "Fitness", "17:00", 50, true, "high"),
+    mk(-6, "Weekly review", "Focus", "10:00", 70, true, "steady"),
+    mk(-6, "Long hike", "Fitness", "11:30", 80, true, "high"),
+    mk(-6, "Quiet reading", "Rest", "16:30", 50, true, "low"),
+    mk(-9, "Design work", "Focus", "13:30", 95, true, "steady"),
+    mk(-12, "Focus block", "Focus", "09:30", 150, true, "high")
+  ];
+}
 
-    async function triggerInstall() {
-      if (!deferredInstallPrompt) return;
-      deferredInstallPrompt.prompt();
-      const res = await deferredInstallPrompt.userChoice;
-      if (res && res.outcome === "accepted") $("install-banner").classList.add("hidden");
-      deferredInstallPrompt = null;
+/* ---------- state ---------- */
+let state = load();
+let sel = today(), tab = "today", filter = "All", qcat = "Focus", query = "", sort = "time", scope = "week", mEnergy = "steady", mDone = true, toastT = null;
+let deferredInstallPrompt = null;
+const forDate = (d) => state.entries.filter((e) => e.date === d);
+const minsOn = (d) => sum(forDate(d));
+const goal = () => clampGoal(state.dailyGoal);
+function streak() {
+  const days = new Set(state.entries.map((e) => e.date)); let cur = today();
+  if (!days.has(cur)) cur = shift(cur, -1);
+  let n = 0; while (days.has(cur)) { n++; cur = shift(cur, -1); } return n;
+}
+
+/* ---------- theme ---------- */
+const mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function applyTheme() {
+  const dark = state.theme === "dark" || (state.theme === "auto" && mq && mq.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("meta-theme").setAttribute("content", dark ? "#1e2934" : "#e9ebee");
+}
+if (mq) (mq.addEventListener ? mq.addEventListener("change", applyTheme) : mq.addListener(applyTheme));
+
+/* ---------- toast ---------- */
+function toast(msg, undo) {
+  $("toast-m").textContent = msg; const a = $("toast-a");
+  if (undo) { a.classList.remove("hidden"); a.onclick = () => { undo(); $("toast").classList.add("hidden"); clearTimeout(toastT); }; }
+  else { a.classList.add("hidden"); a.onclick = null; }
+  $("toast").classList.remove("hidden"); clearTimeout(toastT);
+  toastT = setTimeout(() => $("toast").classList.add("hidden"), undo ? 5000 : 2600);
+}
+
+/* ---------- liquid indicator ---------- */
+function placeInd(ind, btn, animate) {
+  const l = btn.offsetLeft, w = btn.offsetWidth, l0 = ind._l, w0 = ind._w;
+  ind.style.left = l + "px"; ind.style.width = w + "px";
+  if (ind._anim) { try { ind._anim.cancel(); } catch (e) {} ind._anim = null; }
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (animate && l0 != null && l0 !== l && ind.animate && !reduce) {
+    const L = Math.min(l0, l), R = Math.max(l0 + w0, l + w);
+    ind._anim = ind.animate([
+      { left: l0 + "px", width: w0 + "px" },
+      { left: L + "px", width: R - L + "px", offset: 0.5 },
+      { left: l + "px", width: w + "px" }
+    ], { duration: 340, easing: "cubic-bezier(.3,.7,.3,1)" });
+    ind._anim.onfinish = ind._anim.oncancel = () => { ind._anim = null; };
+  }
+  ind._l = l; ind._w = w;
+}
+function setSeg(box, val, animate) {
+  const btns = [...box.querySelectorAll("button")]; let on = btns[0];
+  btns.forEach((b) => { const m = b.dataset.v === val || b.dataset.tab === val; b.classList.toggle("on", m); if (m) on = b; });
+  placeInd(box.querySelector(".ind"), on, animate);
+}
+
+/* ---------- header ---------- */
+function renderHeader() {
+  const h = new Date().getHours();
+  $("greet").textContent = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  $("date-text").textContent = window.innerWidth <= 400 ? shortDate(sel) : longDate(sel);
+  $("date-picker").value = sel;
+}
+
+/* ---------- today: hero ---------- */
+function renderHero() {
+  const t = today(), g = goal(), list = forDate(sel), total = sum(list), done = list.filter((e) => e.done).length;
+  const isT = sel === t, isY = sel === shift(t, -1), isTm = sel === shift(t, 1);
+  $("hero-day").textContent = isT ? "Today" : isY ? "Yesterday" : isTm ? "Tomorrow" : WDL[pd(sel).getDay()];
+  $("btn-today").classList.toggle("hidden", isT);
+  $("hero-badge").classList.toggle("hidden", total < g);
+  const diff = g - total;
+  $("hero-line").textContent = !list.length ? "Nothing logged yet. Add one quick block to start."
+    : diff > 0 ? `${Math.round((total / g) * 100)}% of goal · ${fmt(diff)} to go` : `Goal done · ${fmt(-diff)} above target`;
+  $("pill-streak").textContent = `${streak()}d streak`;
+  $("pill-done").textContent = `${done}/${list.length} done`;
+  const totals = {}; list.forEach((e) => (totals[e.category] = (totals[e.category] || 0) + e.duration));
+  const top = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
+  if (top) { $("pill-top-dot").style.background = cv(CAT[top[0]]); $("pill-top").textContent = `${top[0]} · ${fmt(top[1])}`; }
+  else { $("pill-top-dot").style.background = "var(--line)"; $("pill-top").textContent = "No top yet"; }
+
+  const r = 50, C = 2 * Math.PI * r, scale = Math.max(g, total, 1), active = CATS.filter((c) => totals[c.id]);
+  let svg = `<circle cx="60" cy="60" r="${r}" fill="none" style="stroke:var(--recess)" stroke-width="12"/>`, off = 0;
+  active.forEach((c) => {
+    const raw = (totals[c.id] / scale) * C, len = active.length > 1 ? Math.max(2, raw - 3) : raw;
+    svg += `<circle class="seg" data-c="${c.id}" data-m="${totals[c.id]}" cx="60" cy="60" r="${r}" fill="none" style="stroke:${cv(c)}" stroke-width="12" stroke-linecap="round" stroke-dasharray="${len} ${C}" stroke-dashoffset="${-off}"/>`;
+    off += raw;
+  });
+  $("ring").innerHTML = svg;
+  const reset = () => { $("ring-v").textContent = fmt(total); $("ring-l").textContent = `of ${fmt(g)}`; };
+  reset();
+  $("ring").querySelectorAll(".seg").forEach((el) => {
+    el.onpointerenter = () => { $("ring-v").textContent = fmt(+el.dataset.m); $("ring-l").textContent = el.dataset.c; };
+    el.onpointerleave = reset;
+  });
+
+  // week ribbon
+  let days = []; const end = sel > t ? sel : t;
+  for (let i = -6; i <= 0; i++) days.push(shift(end, i));
+  if (!days.includes(sel)) { days = []; for (let i = -3; i <= 3; i++) days.push(shift(sel, i)); }
+  $("ribbon").innerHTML = days.map((d) => {
+    const m = minsOn(d), p = Math.min(100, Math.round((m / g) * 100)), dt = pd(d);
+    return `<button class="day${d === sel ? " on" : ""}${d === t ? " today" : ""}" data-d="${d}" aria-label="${longDate(d)}">
+      <span>${WD[dt.getDay()][0]}</span><b class="num">${dt.getDate()}</b>
+      <span class="bar"><i style="width:${p}%;background:${m >= g ? "var(--ok)" : "var(--primary)"}"></i></span></button>`;
+  }).join("");
+  $("ribbon").querySelectorAll("[data-d]").forEach((b) => (b.onclick = () => go(b.dataset.d)));
+}
+
+/* ---------- today: timer (time-based, survives locking) ---------- */
+function elapsed() { const t = state.timer; if (!t) return 0; return t.accum + (t.paused ? 0 : Date.now() - t.since); }
+function clock(ms) { const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return h ? `${pad(h)}:${pad(m)}:${pad(x)}` : `${pad(m)}:${pad(x)}`; }
+function renderTimer() {
+  const t = state.timer, run = !!t;
+  $("t-idle").classList.toggle("hidden", run); $("t-active").classList.toggle("hidden", !run); $("t-note").classList.toggle("hidden", !run);
+  $("t-clock").textContent = clock(elapsed());
+  $("t-pause").textContent = t && t.paused ? "Resume" : "Pause";
+  const dot = $("t-dot"); dot.style.background = !run ? "var(--muted)" : t.paused ? "var(--warn)" : "var(--err)";
+  dot.style.opacity = run ? "1" : ".5"; dot.classList.toggle("pulse", run && !t.paused);
+  $("t-cat").value = state.timerCat; $("t-cat-text").textContent = state.timerCat;
+}
+setInterval(() => { if (state.timer && !state.timer.paused && tab === "today") $("t-clock").textContent = clock(elapsed()); }, 500);
+
+/* ---------- today: composer, filters, list ---------- */
+function renderQuickCats() {
+  $("q-cats").innerHTML = CATS.map((c) => {
+    const on = qcat === c.id;
+    return `<button type="button" class="chip${on ? " on" : ""}" data-q="${c.id}" style="${on ? `background:${tint(c, 18)};box-shadow:inset 0 1px 3px rgba(0,0,0,.12)` : ""}"><span style="color:${cv(c)};display:flex">${c.icon}</span>${c.id}</button>`;
+  }).join("");
+  $("q-cats").querySelectorAll("[data-q]").forEach((b) => (b.onclick = () => { qcat = b.dataset.q; renderQuickCats(); }));
+}
+function renderFilters() {
+  const list = forDate(sel), counts = { All: list.length };
+  list.forEach((e) => (counts[e.category] = (counts[e.category] || 0) + 1));
+  if (filter !== "All" && !counts[filter]) filter = "All";
+  const items = [{ id: "All" }, ...CATS.filter((c) => counts[c.id])];
+  $("filters").innerHTML = items.map((it) => `<button class="chip${filter === it.id ? " on" : ""}" data-f="${it.id}">${it.cv ? `<span class="cdot" style="background:${cv(it)}"></span>` : ""}${it.id} <span class="muted num">${counts[it.id] || 0}</span></button>`).join("");
+  $("filters").querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { filter = b.dataset.f; renderFilters(); renderList(); }));
+  $("filters").classList.toggle("hidden", list.length === 0);
+  const y = forDate(shift(sel, -1));
+  $("btn-repeat").disabled = y.length === 0;
+  $("btn-repeat").style.opacity = y.length ? "" : ".45";
+}
+function energyDots(e) {
+  const lv = e === "high" ? 3 : e === "low" ? 1 : 2, col = lv === 3 ? "var(--ok)" : lv === 2 ? "var(--primary)" : "var(--warn)";
+  return `<span class="edots" title="${lv === 3 ? "High" : lv === 1 ? "Low" : "Steady"} energy">${[1, 2, 3].map((i) => `<i style="background:${i <= lv ? col : "var(--line)"}"></i>`).join("")}</span>`;
+}
+function renderList() {
+  const all = forDate(sel), q = query.trim().toLowerCase();
+  let rows = all.filter((e) => (filter === "All" || e.category === filter) && (!q || `${e.title} ${e.note} ${e.category}`.toLowerCase().includes(q)));
+  rows.sort((a, b) => {
+    if (sort === "duration") return b.duration - a.duration;
+    if (sort === "recent") return b.createdAt - a.createdAt;
+    if (a.start && b.start) return a.start.localeCompare(b.start);
+    if (a.start) return -1; if (b.start) return 1; return a.createdAt - b.createdAt;
+  });
+  const list = $("list");
+  $("empty").classList.toggle("hidden", rows.length > 0);
+  $("swipe-hint").classList.toggle("hidden", rows.length === 0);
+  if (!rows.length) {
+    list.innerHTML = "";
+    $("empty-t").textContent = all.length ? "No matching activities" : "Your timeline is open";
+    $("empty-s").textContent = all.length ? "Clear the search or pick another category." : "Add an activity above, tap a template, or repeat yesterday.";
+  } else {
+    list.innerHTML = rows.map((e, i) => {
+      const c = CAT[e.category];
+      const range = e.start ? `${t12(e.start)} – ${t12(addMin(e.start, e.duration))}` : "Flexible time";
+      return `<div class="swipe rise" data-id="${esc(e.id)}" style="animation-delay:${Math.min(i * 35, 210)}ms">
+        <div class="under"></div>
+        <div class="entry${e.done ? " edone" : ""}">
+          <button class="check${e.done ? " done pop" : ""}" data-act="toggle" aria-label="${e.done ? "Mark not done" : "Mark done"}" style="${e.done ? `background:${cv(c)}` : ""}">${e.done ? ICON_CHECK : ""}</button>
+          <div class="grow">
+            <div class="etitle">${esc(e.title)}</div>
+            <div class="emeta"><span class="ctag" style="background:${tint(c, 15)};color:var(--fg)"><span style="color:${cv(c)};display:flex;transform:scale(.8)">${c.icon}</span>${c.id}</span><span class="num">${range}</span>${energyDots(e.energy)}</div>
+            ${e.note ? `<p class="enote">${esc(e.note)}</p>` : ""}
+          </div>
+          <div class="eside"><span class="dur recess num">${fmt(e.duration)}</span>
+            <div class="ebtns"><button class="ebtn" data-act="edit" aria-label="Edit">${ICON_EDIT}</button><button class="ebtn" data-act="del" aria-label="Delete">${ICON_DEL}</button></div></div>
+        </div></div>`;
+    }).join("");
+    list.querySelectorAll(".swipe").forEach(bindRow);
+  }
+  const shown = sum(rows), total = sum(all), diff = goal() - total;
+  $("foot-l").textContent = `${rows.length} ${rows.length === 1 ? "entry" : "entries"} · ${fmt(shown)}`;
+  $("foot-r").textContent = all.length ? (diff > 0 ? `${fmt(diff)} left for goal` : `Goal beaten by ${fmt(-diff)}`) : "";
+  $("foot-r").style.color = diff <= 0 ? "var(--ok)" : "";
+}
+function bindRow(wrap) {
+  const id = wrap.dataset.id, card = wrap.querySelector(".entry"), under = wrap.querySelector(".under");
+  const item = state.entries.find((x) => x.id === id);
+  let x0 = 0, y0 = 0, dx = 0, mode = 0, pid = null, swiped = false;
+  const paint = () => {
+    const a = Math.min(1, Math.abs(dx) / 70);
+    if (dx > 0) { under.style.background = "linear-gradient(90deg,var(--ok),color-mix(in srgb,var(--ok) 30%,transparent))"; under.style.justifyContent = "flex-start"; under.textContent = item && item.done ? "Not done" : "Done ✓"; }
+    else { under.style.background = "linear-gradient(270deg,var(--err),color-mix(in srgb,var(--err) 30%,transparent))"; under.style.justifyContent = "flex-end"; under.textContent = "Delete"; }
+    under.style.opacity = dx ? a : 0;
+  };
+  card.addEventListener("pointerdown", (e) => { if (e.button) return; x0 = e.clientX; y0 = e.clientY; dx = 0; mode = 0; pid = e.pointerId; swiped = false; });
+  card.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== pid) return;
+    const mx = e.clientX - x0, my = e.clientY - y0;
+    if (mode === 0) {
+      if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.3) { mode = 1; try { card.setPointerCapture(pid); } catch (er) {} card.classList.add("drag"); }
+      else if (Math.abs(my) > 10) mode = -1;
     }
-
-    $("btn-install-pwa").onclick = triggerInstall;
-    $("btn-install-settings").onclick = triggerInstall;
-    $("btn-install-dismiss").onclick = () => {
-      $("install-banner").classList.add("hidden");
-      try { localStorage.setItem(INSTALL_DISMISSED_KEY, "1"); } catch {}
-    };
-
-    if (isIOS() && !isStandalone() && !dismissed) {
-      $("install-banner").classList.remove("hidden");
-      $("btn-install-pwa").classList.add("hidden");
-      $("install-hint").textContent = "On iPhone/iPad: tap Share, then \"Add to Home Screen\".";
+    if (mode === 1) { dx = Math.max(-150, Math.min(150, mx)); card.style.transform = `translateX(${dx}px)`; paint(); }
+  });
+  const end = (e) => {
+    if (e.pointerId !== pid) return; pid = null;
+    if (mode === 1) {
+      swiped = true; card.classList.remove("drag");
+      if (dx > 80) { card.style.transform = ""; under.style.opacity = 0; setTimeout(() => toggleDone(id), 120); }
+      else if (dx < -80) { card.style.transform = "translateX(-110%)"; setTimeout(() => delEntry(id), 170); }
+      else { card.style.transform = ""; under.style.opacity = 0; }
+      setTimeout(() => (swiped = false), 60);
     }
+    mode = 0;
+  };
+  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
+  card.addEventListener("click", (e) => {
+    if (swiped) { e.preventDefault(); e.stopPropagation(); return; }
+    const b = e.target.closest("[data-act]"); if (!b) return;
+    if (b.dataset.act === "toggle") toggleDone(id);
+    else if (b.dataset.act === "edit") openSheet(id);
+    else if (b.dataset.act === "del") delEntry(id);
+  });
+}
+function toggleDone(id) { const e = state.entries.find((x) => x.id === id); if (!e) return; e.done = !e.done; save(); renderToday(); }
+function delEntry(id) {
+  const i = state.entries.findIndex((x) => x.id === id); if (i < 0) return;
+  const [rm] = state.entries.splice(i, 1); save(); renderToday();
+  toast(`Deleted "${rm.title}"`, () => { state.entries.splice(Math.min(i, state.entries.length), 0, rm); save(); renderAll(); });
+}
+
+/* ---------- today: rail ---------- */
+function renderRail() {
+  const list = forDate(sel), total = sum(list), totals = {};
+  list.forEach((e) => (totals[e.category] = (totals[e.category] || 0) + e.duration));
+  $("bal-total").textContent = fmt(total);
+  $("bal").innerHTML = CATS.map((c) => {
+    const m = totals[c.id] || 0, cg = state.categoryGoals[c.id] || 0, den = cg > 0 ? cg : Math.max(total, 60), p = Math.min(100, Math.round((m / den) * 100));
+    return `<div><div class="row between" style="font-size:12.5px;margin-bottom:5px"><span class="row" style="gap:6px;font-weight:650"><span class="cdot" style="background:${cv(c)}"></span>${c.id}</span><span class="muted num">${cg > 0 ? `${fmt(m)} / ${fmt(cg)}` : fmt(m)}</span></div>
+      <div class="track"><div class="fill" style="width:${p}%;background:${cv(c)}"></div></div></div>`;
+  }).join("");
+
+  $("tpls").innerHTML = state.templates.length ? state.templates.map((t) => {
+    const c = CAT[t.category];
+    return `<button class="tpl" data-t="${esc(t.id)}"><span class="cic" style="background:${tint(c, 18)};color:${cv(c)}">${c.icon}</span><span style="min-width:0"><span class="t" style="display:block">${esc(t.title)}</span><span class="d num">${fmt(t.duration)}</span></span></button>`;
+  }).join("") : `<p class="muted" style="font-size:13px;grid-column:1/-1">No templates. Tap Edit to add one.</p>`;
+  $("tpls").querySelectorAll("[data-t]").forEach((b) => (b.onclick = () => {
+    const t = state.templates.find((x) => x.id === b.dataset.t); if (!t) return;
+    const e = { id: uid(), date: sel, title: t.title, category: t.category, start: nowT(), duration: t.duration, done: true, energy: "steady", note: "", createdAt: Date.now() };
+    state.entries.push(e); save(); renderToday();
+    toast(`Logged "${t.title}"`, () => { state.entries = state.entries.filter((x) => x.id !== e.id); save(); renderAll(); });
+  }));
+
+  const g = goal(), days = [];
+  for (let i = -6; i <= 0; i++) { const d = shift(sel, i); days.push({ d, m: minsOn(d) }); }
+  const mx = Math.max(g, 60, ...days.map((x) => x.m));
+  $("rhythm").innerHTML = days.map((x) => {
+    const h = Math.max(x.m ? 10 : 4, Math.round((x.m / mx) * 78)), on = x.d === sel;
+    const col = on ? "linear-gradient(180deg,#38bdf8,var(--primary))" : x.m >= g ? "var(--ok)" : "color-mix(in srgb,var(--c-focus) 40%,transparent)";
+    return `<button data-d="${x.d}" aria-label="${longDate(x.d)} ${fmt(x.m)}"><span class="rb" style="height:${h}px;background:${col}"></span><span style="${on ? "font-weight:800;color:var(--fg)" : ""}">${WD[pd(x.d).getDay()][0]}</span></button>`;
+  }).join("");
+  $("rhythm").querySelectorAll("[data-d]").forEach((b) => (b.onclick = () => go(b.dataset.d)));
+}
+
+/* ---------- insights (everything counts back from the selected day) ---------- */
+function renderInsights() {
+  const g = goal(), days = [];
+  for (let i = -6; i <= 0; i++) { const d = shift(sel, i), en = forDate(d); days.push({ d, en, m: sum(en) }); }
+  const wk = days.flatMap((x) => x.en), total = sum(wk), done = wk.filter((e) => e.done).length;
+  let prev = 0; for (let i = -13; i <= -7; i++) prev += minsOn(shift(sel, i));
+  let best = 0, bestD = "", hits = 0;
+  for (let i = -27; i <= 0; i++) { const d = shift(sel, i), m = minsOn(d); if (m > best) { best = m; bestD = d; } if (m >= g) hits++; }
+  const wBest = days.reduce((a, b) => (b.m > a.m ? b : a), days[0]);
+
+  $("ti-total").textContent = fmt(total); $("ti-avg").textContent = `Avg ${fmt(total / 7)} / day`;
+  $("ti-streak").textContent = `${streak()}d`; $("ti-hits").textContent = `${hits} goal ${hits === 1 ? "day" : "days"} (28d)`;
+  $("ti-comp").textContent = wk.length ? `${Math.round((done / wk.length) * 100)}%` : "0%"; $("ti-comp-s").textContent = `${done} of ${wk.length} done`;
+  $("ti-best").textContent = fmt(best); $("ti-best-d").textContent = bestD ? shortDate(bestD) : "—";
+
+  const range = `${shortDate(days[0].d)} – ${shortDate(sel)}`;
+  if (!total) $("sum-line").innerHTML = `<span class="muted">${esc(range)}</span><br>Nothing logged in these 7 days yet.`;
+  else {
+    const ch = prev >= 120 ? Math.round(((total - prev) / prev) * 100) : null;
+    const chTxt = ch == null ? "" : ` · <span class="${ch >= 0 ? "up" : "down"}">${ch >= 0 ? "▲" : "▼"} ${Math.abs(ch)}%</span> vs previous 7 days`;
+    $("sum-line").innerHTML = `<span class="muted">${esc(range)}</span><br><b>${fmt(total)}</b> logged · best day <b>${WD[pd(wBest.d).getDay()]}</b> (${fmt(wBest.m)})${chTxt}`;
   }
 
-  function registerSW() {
-    if (!("serviceWorker" in navigator)) {
-      $("pwa-status").textContent = "Service workers are not supported in this browser.";
-      return;
-    }
-    const isSecure = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
-    if (!isSecure) {
-      $("pwa-status").textContent = "Open over HTTPS or localhost to enable offline caching and install.";
-      return;
-    }
+  // trend chart
+  const W = 340, H = 200, pL = 34, pR = 8, pT = 20, pB = 30, pw = W - pL - pR, ph = H - pT - pB;
+  const max = Math.max(g * 1.15, 60, ...days.map((x) => x.m)), slot = pw / 7, bw = Math.min(30, slot * 0.6), y = (v) => pT + ph - (v / max) * ph;
+  let s = `<defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#0ea5a4"/></linearGradient></defs>`;
+  [0, 0.5, 1].forEach((f) => { const v = Math.round((max * f) / 30) * 30, yy = y(v); if (yy < pT - 4) return;
+    s += `<line x1="${pL}" y1="${yy}" x2="${W - pR}" y2="${yy}" style="stroke:var(--line)"/><text x="${pL - 6}" y="${yy + 4}" text-anchor="end" font-size="11" style="fill:var(--muted)">${Math.round((v / 60) * 10) / 10}h</text>`; });
+  s += `<line x1="${pL}" y1="${y(g)}" x2="${W - pR}" y2="${y(g)}" style="stroke:var(--primary)" stroke-width="1.3" stroke-dasharray="5 4" opacity=".8"/>`;
+  days.forEach((x, i) => {
+    const cx = pL + slot * i + slot / 2, bh = x.m ? Math.max(6, (x.m / max) * ph) : 0, by = pT + ph - bh, on = x.d === sel;
+    const fill = on ? "url(#bg1)" : x.m >= g ? "var(--ok)" : "color-mix(in srgb,var(--c-focus) 45%,transparent)";
+    s += `<g data-d="${x.d}" data-h="${WD[pd(x.d).getDay()]} ${pd(x.d).getDate()} · ${fmt(x.m)}" style="cursor:pointer">
+      <rect x="${cx - slot / 2}" y="0" width="${slot}" height="${H}" fill="transparent"/>
+      <rect x="${cx - bw / 2}" y="${by}" width="${bw}" height="${bh}" rx="${Math.min(10, bw / 2)}" style="fill:${fill}"/>
+      ${x.m ? `<text x="${cx}" y="${Math.max(12, by - 5)}" text-anchor="middle" font-size="10.5" font-weight="${on ? 800 : 600}" paint-order="stroke" stroke-width="4" stroke-linejoin="round" style="fill:${on ? "var(--fg)" : "var(--muted)"};stroke:var(--bg)">${fmt(x.m)}</text>` : ""}
+      <text x="${cx}" y="${H - 9}" text-anchor="middle" font-size="11.5" font-weight="${on ? 800 : 600}" style="fill:${on ? "var(--fg)" : "var(--muted)"}">${WD[pd(x.d).getDay()]}</text></g>`;
+  });
+  $("trend").innerHTML = s; $("trend-read").textContent = `Goal ${fmt(g)}`;
+  $("trend").querySelectorAll("[data-d]").forEach((el) => {
+    el.onpointerenter = () => ($("trend-read").textContent = el.dataset.h);
+    el.onpointerleave = () => ($("trend-read").textContent = `Goal ${fmt(g)}`);
+    el.onclick = () => { sel = el.dataset.d; switchTab("today"); };
+  });
+
+  // donut
+  const sc = scope === "day" ? forDate(sel) : wk, st = sum(sc);
+  const by = CATS.map((c) => ({ c, m: sum(sc.filter((e) => e.category === c.id)) })).filter((x) => x.m).sort((a, b) => b.m - a.m);
+  const r = 38, C = 2 * Math.PI * r; let off = 0, d = `<circle cx="50" cy="50" r="${r}" fill="none" style="stroke:var(--recess)" stroke-width="14"/>`;
+  by.forEach((x) => { const raw = (x.m / Math.max(st, 1)) * C, len = by.length > 1 ? Math.max(2, raw - 2) : raw;
+    d += `<circle class="seg" cx="50" cy="50" r="${r}" fill="none" style="stroke:${cv(x.c)}" stroke-width="14" stroke-dasharray="${len} ${C}" stroke-dashoffset="${-off}"/>`; off += raw; });
+  $("donut").innerHTML = d;
+  $("mix").innerHTML = by.length ? by.map((x) => `<div class="row between" style="font-size:13px"><span class="row" style="gap:7px;font-weight:650"><span class="cdot" style="background:${cv(x.c)};width:10px;height:10px"></span>${x.c.id}</span><span class="num"><span class="muted">${fmt(x.m)}</span> <b>${Math.round((x.m / st) * 100)}%</b></span></div>`).join("")
+    : `<p class="muted" style="font-size:13px">No entries ${scope === "day" ? "on this day" : "in these 7 days"}.</p>`;
+
+  // heatmap: 4 weeks ending with the week of the selected day
+  const t = today(), endD = shift(sel, 6 - pd(sel).getDay()), startD = shift(endD, -27);
+  let h = WD.map((w) => `<span class="wd">${w[0]}</span>`).join("");
+  for (let i = 0; i < 28; i++) {
+    const dd = shift(startD, i), m = minsOn(dd), ratio = m / g;
+    let bg = "var(--recess)", fg = "var(--muted)";
+    if (ratio > 0 && ratio < 0.4) { bg = "color-mix(in srgb,var(--primary) 28%,transparent)"; fg = "var(--fg)"; }
+    else if (ratio >= 0.4 && ratio < 0.8) { bg = "color-mix(in srgb,var(--primary) 60%,transparent)"; fg = "var(--fg)"; }
+    else if (ratio >= 0.8) { bg = "var(--primary)"; fg = "#fff"; }
+    const on = dd === sel;
+    h += `<button class="hc num" data-d="${dd}" aria-label="${longDate(dd)} ${fmt(m)}" style="background:${bg};color:${fg};${dd > t ? "opacity:.35;" : ""}${on ? "outline:2px solid var(--fg);outline-offset:2px;" : ""}">${pd(dd).getDate()}${m ? `<small>${Math.round((m / 60) * 10) / 10}h</small>` : ""}</button>`;
+  }
+  $("heat").innerHTML = h;
+  $("heat").querySelectorAll("[data-d]").forEach((b) => (b.onclick = () => { sel = b.dataset.d; switchTab("today"); }));
+
+  // energy
+  const lv = [{ id: "high", l: "High energy", c: "var(--ok)" }, { id: "steady", l: "Steady", c: "var(--primary)" }, { id: "low", l: "Low / recharge", c: "var(--warn)" }];
+  const et = { high: 0, steady: 0, low: 0 }; wk.forEach((e) => (et[e.energy] += e.duration));
+  const es = Math.max(1, et.high + et.steady + et.low);
+  $("energy").innerHTML = lv.map((x) => { const p = wk.length ? Math.round((et[x.id] / es) * 100) : 0;
+    return `<div><div class="row between" style="font-size:12.5px;margin-bottom:5px"><b>${x.l}</b><span class="muted num">${fmt(et[x.id])} (${p}%)</span></div><div class="track" style="height:9px"><div class="fill" style="width:${p}%;background:${x.c}"></div></div></div>`; }).join("");
+  $("energy-ins").textContent = wk.length ? `${Math.round((et.high / es) * 100)}% of these 7 days was high-energy time.` : "Tag activities with an energy level to see your pattern.";
+}
+
+/* ---------- goals ---------- */
+function renderGoals() {
+  const g = goal(); $("goal").value = g; $("goal-read").textContent = `${fmt(g)} (${g} min)`;
+  $("cat-goals").innerHTML = CATS.map((c) => `<label class="trow"><span class="cic" style="background:${tint(c, 18)};color:${cv(c)}">${c.icon}</span><span class="grow" style="font-weight:650;font-size:14px">${c.id}</span>
+    <input class="field mini num" type="number" inputmode="numeric" min="0" max="720" step="15" value="${state.categoryGoals[c.id] || 0}" data-cg="${c.id}" aria-label="${c.id} goal minutes"></label>`).join("");
+  $("cat-goals").querySelectorAll("[data-cg]").forEach((inp) => (inp.onchange = () => {
+    const v = Math.max(0, Math.min(720, Math.round(Number(inp.value)) || 0)); inp.value = v;
+    state.categoryGoals[inp.dataset.cg] = v; save(); toast(`${inp.dataset.cg} goal set to ${v ? fmt(v) : "flexible"}`);
+  }));
+  renderTplList();
+  setSeg($("theme-seg"), state.theme, false);
+  const days = new Set(state.entries.map((e) => e.date)).size;
+  $("stats").textContent = `${state.entries.length} activities across ${days} ${days === 1 ? "day" : "days"} · ${fmt(sum(state.entries))} total`;
+}
+function renderTplList() {
+  const n = state.templates.length;
+  $("tpl-list").innerHTML = n ? state.templates.map((t, i) => { const c = CAT[t.category];
+    return `<div class="trow" data-t="${esc(t.id)}"><span class="cic" style="background:${tint(c, 18)};color:${cv(c)}">${c.icon}</span>
+      <span class="grow"><span style="display:block;font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.title)}</span><span class="muted num" style="font-size:12px">${c.id} · ${fmt(t.duration)}</span></span>
+      <button class="ebtn" data-a="up" aria-label="Move up" ${i === 0 ? 'disabled style="opacity:.3"' : ""}>${ICON_UP}</button>
+      <button class="ebtn" data-a="down" aria-label="Move down" ${i === n - 1 ? 'disabled style="opacity:.3"' : ""}>${ICON_DOWN}</button>
+      <button class="ebtn" data-a="edit" aria-label="Edit">${ICON_EDIT}</button><button class="ebtn" data-a="del" aria-label="Delete">${ICON_DEL}</button></div>`; }).join("")
+    : `<p class="muted" style="font-size:13px">No templates yet.</p>`;
+  $("tpl-list").querySelectorAll("[data-t]").forEach((row) => row.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => {
+    const i = state.templates.findIndex((x) => x.id === row.dataset.t); if (i < 0) return; const a = b.dataset.a;
+    if (a === "up" && i > 0) [state.templates[i - 1], state.templates[i]] = [state.templates[i], state.templates[i - 1]];
+    else if (a === "down" && i < state.templates.length - 1) [state.templates[i + 1], state.templates[i]] = [state.templates[i], state.templates[i + 1]];
+    else if (a === "edit") return openTpl(row.dataset.t);
+    else if (a === "del") { const [rm] = state.templates.splice(i, 1); save(); renderTplList(); return toast(`Removed "${rm.title}"`, () => { state.templates.splice(i, 0, rm); save(); renderTplList(); }); }
+    save(); renderTplList();
+  })));
+}
+
+/* ---------- render + navigation ---------- */
+function renderToday() { renderHero(); renderTimer(); renderQuickCats(); renderFilters(); renderList(); renderRail(); }
+function renderAll() { renderHeader(); if (tab === "today") renderToday(); else if (tab === "insights") renderInsights(); else renderGoals(); }
+function go(d) { sel = d; renderAll(); }
+function switchTab(t) {
+  const changed = t !== tab; tab = t;
+  ["today", "insights", "goals"].forEach((x) => $("view-" + x).classList.toggle("hidden", x !== t));
+  setSeg($("nav"), t, changed);
+  renderAll();
+  if (t === "insights") setSeg($("mix-seg"), scope, false);
+  if (changed) window.scrollTo(0, 0);
+}
+
+/* ---------- sheets ---------- */
+function setEnergy(v) { mEnergy = v; $("s-energy").querySelectorAll("[data-e]").forEach((b) => b.classList.toggle("on", b.dataset.e === v)); }
+function setDone(v) { mDone = v; $("s-sw").classList.toggle("on", v); }
+function openSheet(id, pre) {
+  $("s-err").classList.add("hidden");
+  const e = id ? state.entries.find((x) => x.id === id) : null;
+  if (id && !e) return;
+  const p = e || Object.assign({ title: "", category: qcat, date: sel, start: nowT(), duration: 30, note: "", energy: "steady", done: true }, pre || {});
+  $("s-title").textContent = e ? "Edit activity" : "Log activity";
+  $("s-id").value = e ? e.id : ""; $("s-name").value = p.title; $("s-cat").value = p.category; $("s-date").value = p.date;
+  $("s-start").value = p.start || ""; $("s-dur").value = p.duration; $("s-note").value = p.note || "";
+  setEnergy(p.energy || "steady"); setDone(p.done !== false); $("s-del").classList.toggle("hidden", !e);
+  $("sheet").classList.remove("hidden"); document.body.style.overflow = "hidden";
+}
+function closeSheet() { $("sheet").classList.add("hidden"); document.body.style.overflow = ""; }
+function openTpl(id) {
+  $("ts-err").classList.add("hidden");
+  const t = id ? state.templates.find((x) => x.id === id) : null;
+  $("ts-title").textContent = t ? "Edit template" : "New template";
+  $("ts-id").value = t ? t.id : ""; $("ts-name").value = t ? t.title : ""; $("ts-cat").value = t ? t.category : "Focus"; $("ts-dur").value = t ? t.duration : 30;
+  $("tsheet").classList.remove("hidden"); document.body.style.overflow = "hidden";
+}
+function closeTpl() { $("tsheet").classList.add("hidden"); document.body.style.overflow = ""; }
+
+/* ---------- files ---------- */
+function download(name, content, mime) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime })), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+let confirmAct = null;
+function askConfirm(text, fn) { $("confirm-t").textContent = text; confirmAct = fn; $("confirm").classList.remove("hidden"); }
+
+/* ---------- PWA install + offline service worker ---------- */
+function isStandalone() {
+  return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true;
+}
+function setupPWA() {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    $("btn-install").classList.remove("hidden");
+  });
+  window.addEventListener("appinstalled", () => {
+    deferredInstallPrompt = null;
+    $("btn-install").classList.add("hidden");
+    $("pwa-status").textContent = "Installed on this device · works offline.";
+    toast("Daylog installed!");
+  });
+  $("btn-install").onclick = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    $("btn-install").classList.add("hidden");
+  };
+
+  if ("serviceWorker" in navigator) {
+    const ok = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+    if (!ok) return;
     navigator.serviceWorker.register("./sw.js").then((reg) => {
       $("pwa-status").textContent = isStandalone()
-        ? "Running as installed app · offline mode ready."
-        : "Offline mode ready — cached for instant launch.";
+        ? "Installed app · offline mode ready."
+        : "Offline mode ready. To install: Safari → Share → Add to Home Screen.";
       reg.addEventListener("updatefound", () => {
         const nw = reg.installing;
         if (!nw) return;
         nw.addEventListener("statechange", () => {
           if (nw.state === "installed" && navigator.serviceWorker.controller) {
-            showToast("App update ready — reload to refresh");
+            toast("Update ready", () => location.reload());
           }
         });
       });
-    }).catch(() => {
-      $("pwa-status").textContent = "Offline cache could not be registered right now.";
-    });
+    }).catch(() => {});
   }
+}
 
-  // Event bindings
-  initTheme();
-  populateStaticSelects();
-  loadTimer();
-  $("quick-start").value = nowTimeRounded();
+/* ---------- manifest shortcuts ---------- */
+function handleLaunchParams() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("tab") === "insights") switchTab("insights");
+  if (params.get("action") === "new") setTimeout(() => openSheet(null), 120);
+  if (params.get("action") === "timer" && !state.timer) $("t-start").click();
+}
 
-  $("btn-theme").onclick = () => {
-    const next = isDarkNow() ? "light" : "dark";
-    try { localStorage.setItem(THEME_KEY, next); } catch {}
-    applyTheme(next);
+/* ---------- wire up ---------- */
+const catOpts = CATS.map((c) => `<option value="${c.id}">${c.id}</option>`).join("");
+$("s-cat").innerHTML = catOpts; $("ts-cat").innerHTML = catOpts; $("t-cat").innerHTML = catOpts;
+$("q-start").value = nowT();
+
+$("date-picker").onchange = (e) => { if (e.target.value) go(e.target.value); };
+$("prev-day").onclick = () => go(shift(sel, -1));
+$("next-day").onclick = () => go(shift(sel, 1));
+$("btn-today").onclick = () => go(today());
+$("btn-add").onclick = () => openSheet(null);
+$("see-ins").onclick = () => switchTab("insights");
+$("edit-tpls").onclick = () => switchTab("goals");
+$("nav").querySelectorAll("[data-tab]").forEach((b) => (b.onclick = () => switchTab(b.dataset.tab)));
+
+$("quick").onsubmit = (e) => {
+  e.preventDefault(); const title = $("q-title").value.trim().slice(0, 120);
+  if (!title) { $("q-title").focus(); return; }
+  const en = { id: uid(), date: sel, title, category: qcat, start: $("q-start").value || "", duration: Math.max(1, Math.min(1440, Math.round(Number($("q-dur").value)) || 30)), done: true, energy: "steady", note: "", createdAt: Date.now() };
+  state.entries.push(en); save(); $("q-title").value = ""; $("q-title").blur();
+  if (en.start) $("q-start").value = addMin(en.start, en.duration);
+  renderToday(); toast(`Logged "${en.title}" (${fmt(en.duration)})`);
+};
+document.querySelectorAll("[data-qd]").forEach((b) => (b.onclick = () => { $("q-dur").value = b.dataset.qd; document.querySelectorAll("[data-qd]").forEach((x) => x.classList.toggle("on", x === b)); }));
+$("q-dur").oninput = () => document.querySelectorAll("[data-qd]").forEach((x) => x.classList.toggle("on", x.dataset.qd === $("q-dur").value));
+$("q-more").onclick = () => openSheet(null, { title: $("q-title").value.trim(), category: qcat, duration: Math.round(Number($("q-dur").value)) || 30, start: $("q-start").value });
+$("search").oninput = (e) => { query = e.target.value; renderList(); };
+$("sort").onchange = (e) => { sort = e.target.value; $("sort-text").textContent = e.target.selectedOptions[0].textContent; renderList(); };
+
+$("btn-repeat").onclick = () => {
+  const y = forDate(shift(sel, -1)); if (!y.length) return;
+  const now = Date.now(), added = y.map((e, i) => ({ ...e, id: uid(), date: sel, done: false, createdAt: now + i }));
+  state.entries.push(...added); save(); renderToday();
+  const ids = new Set(added.map((a) => a.id));
+  toast(`Copied ${added.length} from yesterday (not done yet)`, () => { state.entries = state.entries.filter((x) => !ids.has(x.id)); save(); renderAll(); });
+};
+
+// timer
+$("t-cat").onchange = (e) => { state.timerCat = e.target.value; save(); renderTimer(); };
+$("t-start").onclick = () => { const n = Date.now(); state.timer = { running: true, paused: false, accum: 0, since: n, first: n }; save(); renderTimer(); };
+$("t-pause").onclick = () => {
+  const t = state.timer; if (!t) return; const n = Date.now();
+  if (t.paused) { t.paused = false; t.since = n; } else { t.accum += n - t.since; t.paused = true; }
+  save(); renderTimer();
+};
+$("t-stop").onclick = () => {
+  const t = state.timer; if (!t) return;
+  const mins = Math.max(1, Math.round(elapsed() / 60000)), first = t.first, cat = state.timerCat;
+  state.timer = null; save(); renderTimer();
+  openSheet(null, { title: `${cat} session`, category: cat, date: ds(new Date(first)), start: timeOf(first), duration: mins });
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { setSeg($("nav"), tab, false); renderHeader(); if (tab === "today") renderTimer(); } });
+
+// activity sheet
+$("s-x").onclick = closeSheet; $("s-cancel").onclick = closeSheet;
+$("sheet").onclick = (e) => { if (e.target === $("sheet")) closeSheet(); };
+$("s-energy").querySelectorAll("[data-e]").forEach((b) => (b.onclick = () => setEnergy(b.dataset.e)));
+$("s-done").onclick = () => setDone(!mDone);
+$("s-del").onclick = () => { const id = $("s-id").value; closeSheet(); delEntry(id); };
+$("s-form").onsubmit = (e) => {
+  e.preventDefault(); const id = $("s-id").value;
+  const raw = { id: id || uid(), title: $("s-name").value, category: $("s-cat").value, date: $("s-date").value || sel, start: $("s-start").value, duration: $("s-dur").value, energy: mEnergy, note: $("s-note").value.trim(), done: mDone, createdAt: Date.now() };
+  const ex = id ? state.entries.find((x) => x.id === id) : null; if (ex) raw.createdAt = ex.createdAt;
+  const c = cleanEntry(raw, new Set());
+  if (!c) { $("s-err").classList.remove("hidden"); $("s-name").focus(); return; }
+  if (ex) { c.id = ex.id; Object.assign(ex, c); toast("Activity updated"); }
+  else { state.entries.push(c); sel = c.date; toast("Activity logged"); }
+  save(); closeSheet(); renderAll();
+};
+
+// template sheet
+$("tpl-add").onclick = () => openTpl(null);
+$("ts-cancel").onclick = closeTpl;
+$("tsheet").onclick = (e) => { if (e.target === $("tsheet")) closeTpl(); };
+$("t-form").onsubmit = (e) => {
+  e.preventDefault(); const name = $("ts-name").value.trim().slice(0, 60);
+  if (!name) { $("ts-err").classList.remove("hidden"); $("ts-name").focus(); return; }
+  const d = Math.max(1, Math.min(1440, Math.round(Number($("ts-dur").value)) || 30)), id = $("ts-id").value;
+  const t = id ? state.templates.find((x) => x.id === id) : null;
+  if (t) Object.assign(t, { title: name, category: $("ts-cat").value, duration: d });
+  else state.templates.push({ id: uid(), title: name, category: $("ts-cat").value, duration: d });
+  save(); closeTpl(); renderTplList(); toast(t ? "Template updated" : "Template added");
+};
+
+// insights + goals controls
+$("mix-seg").querySelectorAll("button").forEach((b) => (b.onclick = () => { scope = b.dataset.v; setSeg($("mix-seg"), scope, true); renderInsights(); }));
+$("theme-seg").querySelectorAll("button").forEach((b) => (b.onclick = () => { state.theme = b.dataset.v; save(); applyTheme(); setSeg($("theme-seg"), state.theme, true); }));
+$("goal").oninput = (e) => { state.dailyGoal = clampGoal(e.target.value); $("goal-read").textContent = `${fmt(state.dailyGoal)} (${state.dailyGoal} min)`; save(); };
+
+$("exp-csv").onclick = () => {
+  const head = ["date", "start", "title", "category", "duration_min", "completed", "energy", "note"];
+  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const rows = state.entries.slice().sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start))
+    .map((e) => [e.date, e.start, e.title, e.category, e.duration, e.done ? "yes" : "no", e.energy, e.note].map(q).join(","));
+  download(`daylog-${today()}.csv`, "\uFEFF" + [head.join(","), ...rows].join("\n"), "text/csv;charset=utf-8"); toast("CSV exported");
+};
+$("exp-json").onclick = () => {
+  const { timer, ...rest } = state;
+  download(`daylog-backup-${today()}.json`, JSON.stringify(rest, null, 2), "application/json"); toast("Backup exported");
+};
+$("imp").onchange = (e) => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  if (f.size > 5 * 1024 * 1024) { toast("File too large"); e.target.value = ""; return; }
+  const rd = new FileReader();
+  rd.onload = () => {
+    try {
+      const p = JSON.parse(String(rd.result)); if (!p || !Array.isArray(p.entries)) throw 0;
+      const { out, skipped } = cleanEntries(p.entries); const before = state;
+      state = Object.assign(fresh(), {
+        entries: out, dailyGoal: p.dailyGoal != null ? clampGoal(p.dailyGoal) : before.dailyGoal,
+        categoryGoals: p.categoryGoals ? cleanGoals(p.categoryGoals) : before.categoryGoals,
+        templates: Array.isArray(p.templates) ? cleanTpls(p.templates) : before.templates,
+        theme: before.theme, timer: before.timer, timerCat: before.timerCat
+      });
+      save(); renderAll();
+      toast(`Imported ${out.length}${skipped ? `, skipped ${skipped} bad` : ""}`, () => { state = before; save(); renderAll(); });
+    } catch (er) { toast("That file is not a Daylog backup"); }
+    e.target.value = "";
   };
+  rd.readAsText(f);
+};
+$("sample").onclick = () => {
+  const go2 = () => { const before = state.entries; state.entries = sampleEntries(); sel = today(); save(); renderAll(); toast("Sample week loaded", () => { state.entries = before; save(); renderAll(); }); };
+  state.entries.length ? askConfirm("This replaces your activities with a sample week.", go2) : go2();
+};
+$("clear").onclick = () => askConfirm("Delete all activities?", () => { const before = state.entries; state.entries = []; save(); renderAll(); toast("All activities cleared", () => { state.entries = before; save(); renderAll(); }); });
+$("c-no").onclick = () => { $("confirm").classList.add("hidden"); confirmAct = null; };
+$("c-yes").onclick = () => { $("confirm").classList.add("hidden"); const f = confirmAct; confirmAct = null; if (f) f(); };
 
-  $("btn-prev-week").onclick = () => { selectedDate = shiftDateStr(selectedDate, -1); renderAll(); };
-  $("btn-next-week").onclick = () => { selectedDate = shiftDateStr(selectedDate, 1); renderAll(); };
-  $("date-picker").onchange = (e) => { if (e.target.value) { selectedDate = e.target.value; renderAll(); } };
-  $("btn-jump-today").onclick = () => { selectedDate = localDateStr(new Date()); renderAll(); };
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { if (!$("sheet").classList.contains("hidden")) closeSheet(); if (!$("tsheet").classList.contains("hidden")) closeTpl(); return; }
+  const tg = (e.target && e.target.tagName) || "";
+  if (e.key.toLowerCase() === "n" && !["INPUT", "TEXTAREA", "SELECT"].includes(tg) && !e.metaKey && !e.ctrlKey && $("sheet").classList.contains("hidden")) { e.preventDefault(); openSheet(null); }
+});
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+let lastTouch = 0;
+document.addEventListener("touchend", (e) => { const n = Date.now(); if (n - lastTouch < 300 && !e.target.closest("input,textarea,select")) e.preventDefault(); lastTouch = n; }, { passive: false });
+window.addEventListener("resize", () => { renderHeader(); setSeg($("nav"), tab, false); if (tab === "insights") setSeg($("mix-seg"), scope, false); if (tab === "goals") setSeg($("theme-seg"), state.theme, false); });
 
-  $("btn-open-modal").onclick = () => openModal(null);
-  $("bnav-add").onclick = () => openModal(null);
-  $("btn-more-fields").onclick = () => openModal(null, { title: $("quick-title").value.trim(), category: quickCategory, duration: Number($("quick-duration").value) || 30, start: $("quick-start").value });
-  $("btn-modal-close").onclick = closeModal;
-  $("btn-modal-cancel").onclick = closeModal;
-  $("activity-modal").onclick = (e) => { if (e.target === $("activity-modal")) closeModal(); };
-  $("modal-energy-group").querySelectorAll("button[data-energy]").forEach((b) => { b.onclick = () => setModalEnergy(b.dataset.energy); });
-
-  $("modal-form").onsubmit = (e) => {
-    e.preventDefault();
-    const id = $("modal-id").value;
-    const payload = {
-      title: $("modal-input-title").value.trim(),
-      category: $("modal-input-category").value,
-      date: $("modal-input-date").value || selectedDate,
-      start: $("modal-input-start").value || "",
-      duration: Math.max(1, Math.min(1440, Number($("modal-input-duration").value) || 30)),
-      energy: modalEnergy,
-      note: $("modal-input-note").value.trim(),
-      done: $("modal-input-done").checked
-    };
-    if (!payload.title) return;
-    if (id) {
-      const ex = state.entries.find((x) => x.id === id);
-      if (ex) Object.assign(ex, payload);
-      showToast("Activity updated");
-    } else {
-      state.entries.push({ id: uid(), ...payload, createdAt: Date.now() });
-      selectedDate = payload.date;
-      showToast("Activity logged");
-    }
-    saveState(); closeModal(); renderAll();
-  };
-
-  document.querySelectorAll("button[data-quick-dur]").forEach((btn) => {
-    btn.onclick = () => {
-      $("quick-duration").value = btn.dataset.quickDur;
-      document.querySelectorAll("button[data-quick-dur]").forEach((b) => b.classList.toggle("chip--active", b === btn));
-    };
-  });
-  $("quick-duration").oninput = () => {
-    const v = $("quick-duration").value;
-    document.querySelectorAll("button[data-quick-dur]").forEach((b) => b.classList.toggle("chip--active", b.dataset.quickDur === v));
-  };
-
-  $("quick-add-form").onsubmit = (e) => {
-    e.preventDefault();
-    const title = $("quick-title").value.trim();
-    if (!title) { $("quick-title").focus(); return; }
-    const entry = {
-      id: uid(), date: selectedDate, title, category: quickCategory,
-      start: $("quick-start").value || "",
-      duration: Math.max(1, Math.min(1440, Number($("quick-duration").value) || 30)),
-      done: true, energy: "steady", note: "", createdAt: Date.now()
-    };
-    state.entries.push(entry); saveState();
-    $("quick-title").value = "";
-    if (entry.start) $("quick-start").value = addMinutesToTime(entry.start, entry.duration);
-    renderAll();
-    showToast(`Logged "${entry.title}" (${formatDuration(entry.duration)})`);
-  };
-
-  $("search-input").oninput = (e) => { searchQuery = e.target.value; renderActivityList(); };
-  $("sort-select").onchange = (e) => { sortMode = e.target.value; renderActivityList(); };
-
-  ["timeline", "insights", "settings"].forEach((t) => {
-    $(`tab-${t}`).onclick = () => switchTab(t);
-    $(`bnav-${t}`).onclick = () => switchTab(t);
-  });
-  $("btn-see-insights").onclick = () => switchTab("insights");
-  $("breakdown-day").onclick = () => { breakdownScope = "day"; renderInsights(); };
-  $("breakdown-week").onclick = () => { breakdownScope = "week"; renderInsights(); };
-
-  $("timer-category").onchange = (e) => { timer.category = e.target.value; saveTimer(); };
-  $("btn-timer-start").onclick = () => {
-    timer = { running: true, paused: false, accumMs: 0, startMs: Date.now(), startedAtTime: nowTimeRounded(), category: $("timer-category").value || "Focus" };
-    saveTimer(); updateTimerUI();
-  };
-  $("btn-timer-pause").onclick = () => {
-    if (!timer.running) return;
-    if (timer.paused) {
-      timer.paused = false;
-      timer.startMs = Date.now();
-    } else {
-      timer.accumMs += Math.max(0, Date.now() - timer.startMs);
-      timer.paused = true;
-    }
-    saveTimer(); updateTimerUI();
-  };
-  $("btn-timer-save").onclick = () => {
-    const secs = timerElapsedSec();
-    const mins = Math.max(1, Math.round(secs / 60));
-    const cat = timer.category || $("timer-category").value || "Focus";
-    const start = timer.startedAtTime || nowTimeRounded();
-    timer = { running: false, paused: false, accumMs: 0, startMs: 0, startedAtTime: "", category: cat };
-    saveTimer(); updateTimerUI();
-    openModal(null, { title: `${cat} session`, category: cat, date: localDateStr(new Date()), start, duration: mins });
-  };
-
-  $("goal-slider").oninput = (e) => {
-    state.dailyGoal = Number(e.target.value) || 360;
-    $("goal-readout").textContent = `${formatDuration(state.dailyGoal)} (${state.dailyGoal} min)`;
-    saveState(); renderHero(); renderRightRail();
-  };
-
-  $("btn-export-csv").onclick = () => {
-    const headers = ["date", "start", "title", "category", "duration_min", "completed", "energy", "note"];
-    const rows = state.entries.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.start || "").localeCompare(b.start || "")).map((e) =>
-      headers.map((h) => `"${String(h === "duration_min" ? e.duration : h === "completed" ? (e.done ? "yes" : "no") : (e[h] || "")).replace(/"/g, '""')}"`).join(",")
-    );
-    downloadFile(`daylog-activities-${localDateStr(new Date())}.csv`, [headers.join(","), ...rows].join("\n"), "text/csv;charset=utf-8");
-    showToast("CSV exported");
-  };
-  $("btn-export-json").onclick = () => {
-    downloadFile(`daylog-backup-${localDateStr(new Date())}.json`, JSON.stringify(state, null, 2), "application/json");
-    showToast("JSON backup exported");
-  };
-  $("input-import-json").onchange = (e) => {
-    const file = e.target.files && e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const parsed = JSON.parse(String(reader.result));
-        if (!parsed || !Array.isArray(parsed.entries)) throw new Error("Invalid");
-        state = { entries: parsed.entries, dailyGoal: Number(parsed.dailyGoal) || state.dailyGoal, categoryGoals: parsed.categoryGoals || state.categoryGoals };
-        saveState(); renderAll(); showToast(`Imported ${state.entries.length} activities`);
-      } catch { showToast("Invalid JSON backup file"); }
-      e.target.value = "";
-    };
-    reader.readAsText(file);
-  };
-  $("btn-load-sample").onclick = () => { state = defaultState(); selectedDate = localDateStr(new Date()); saveState(); renderAll(); showToast("Sample week restored"); };
-  $("btn-clear-ask").onclick = () => $("clear-confirm-box").classList.remove("hidden");
-  $("btn-clear-cancel").onclick = () => $("clear-confirm-box").classList.add("hidden");
-  $("btn-clear-confirm").onclick = () => { state.entries = []; saveState(); $("clear-confirm-box").classList.add("hidden"); renderAll(); showToast("All activities cleared"); };
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("activity-modal").classList.contains("hidden")) { closeModal(); return; }
-    const tag = (e.target && e.target.tagName) || "";
-    if (e.key.toLowerCase() === "n" && !["INPUT", "TEXTAREA", "SELECT"].includes(tag) && !e.metaKey && !e.ctrlKey) {
-      e.preventDefault(); openModal(null);
-    }
-  });
-
-  // Handle manifest app shortcuts (?action=new, ?action=timer, ?tab=insights)
-  function handleLaunchParams() {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("tab") === "insights") switchTab("insights");
-    if (params.get("action") === "new") setTimeout(() => openModal(null), 120);
-    if (params.get("action") === "timer" && !timer.running) $("btn-timer-start").click();
-  }
-
-  // Boot
-  updateTimerUI();
-  renderAll();
-  setupInstallUI();
-  registerSW();
-  handleLaunchParams();
+applyTheme(); save();
+switchTab("today");
+setupPWA();
+handleLaunchParams();
 })();
